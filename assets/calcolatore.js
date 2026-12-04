@@ -15,17 +15,20 @@
   var ULTIMO = '2026-12-31'; // fine dell'ultimo semestre con tasso pubblicato
   var FORFAIT = 40;
   var DAY = 86400000;
+  var RIDOTTO = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   function utc(s) { var p = s.split('-'); return Date.UTC(+p[0], +p[1] - 1, +p[2]); }
   function iso(t) { return new Date(t).toISOString().slice(0, 10); }
   function oggi() { var d = new Date(); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()); }
   function it(t) { var s = iso(t).split('-'); return s[2] + '/' + s[1] + '/' + s[0]; }
-  function fmt(v) {
-    var p = Math.abs(v).toFixed(2).split('.');
-    return (v < 0 ? '-' : '') + p[0].replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ',' + p[1];
+  function fmt(v, dec) {
+    dec = dec === undefined ? 2 : dec;
+    var p = Math.abs(v).toFixed(dec).split('.');
+    return (v < 0 ? '-' : '') + p[0].replace(/\B(?=(\d{3})+(?!\d))/g, '.') + (dec ? ',' + p[1] : '');
   }
   function euro(v) { return fmt(v) + ' €'; }
   function pct(v) { return fmt(v) + '%'; }
+  function semNome(i) { var s = SEMESTRI[i][0]; return (s.slice(5, 7) === '01' ? 'I' : 'II') + ' ' + s.slice(0, 4); }
 
   function data(s) {
     s = (s || '').trim();
@@ -49,42 +52,46 @@
   function interessi(capitale, scad, pag) {
     var tot = 0, giorni = 0, oltre = false, parti = [];
     var start = scad + DAY;
-    if (pag < start) return { tot: 0, giorni: 0, oltre: false };
+    if (pag < start) return { tot: 0, giorni: 0, oltre: false, parti: parti };
     for (var i = 0; i < SEMESTRI.length; i++) {
       var a = utc(SEMESTRI[i][0]);
       var b = i + 1 < SEMESTRI.length ? utc(SEMESTRI[i + 1][0]) - DAY : utc(ULTIMO);
       var lo = Math.max(a, start), hi = Math.min(b, pag);
       if (hi >= lo) {
-        var g = Math.round((hi - lo) / DAY) + 1, t = SEMESTRI[i][1] + MAGG;
-        tot += capitale * t * g / 36500; giorni += g;
+        var g = Math.round((hi - lo) / DAY) + 1, t = SEMESTRI[i][1] + MAGG, v = capitale * t * g / 36500;
+        tot += v; giorni += g; parti.push({ i: i, giorni: g, valore: v });
       }
     }
     if (pag > utc(ULTIMO)) {
       var lo2 = Math.max(utc(ULTIMO) + DAY, start), g2 = Math.round((pag - lo2) / DAY) + 1;
-      if (g2 > 0) { tot += capitale * (SEMESTRI[SEMESTRI.length - 1][1] + MAGG) * g2 / 36500; giorni += g2; oltre = true; }
+      if (g2 > 0) {
+        var v2 = capitale * (SEMESTRI[SEMESTRI.length - 1][1] + MAGG) * g2 / 36500;
+        tot += v2; giorni += g2; oltre = true; parti.push({ i: SEMESTRI.length - 1, giorni: g2, valore: v2 });
+      }
     }
-    return { tot: tot, giorni: giorni, oltre: oltre };
+    return { tot: tot, giorni: giorni, oltre: oltre, parti: parti };
   }
 
   var $ = function (id) { return document.getElementById(id); };
   var form = $('calc');
   if (!form) return;
   var righe = [];
+  var corsa = 0;
 
   function leggi() {
     var tipo = form.tipo.value;
     var termine = parseInt(form.termine.value, 10);
     if (!isFinite(termine) || termine < 0) termine = tipo === 'ssn' ? 60 : 30;
     var alData = data(form.aldata.value) || oggi();
-    var testo = form.fatture.value.split(/\r?\n/);
-    var out = [], errori = [];
-    testo.forEach(function (riga, n) {
+    var out = [], errori = [], lette = 0;
+    form.fatture.value.split(/\r?\n/).forEach(function (riga, n) {
       if (!riga.trim()) return;
+      lette++;
       var c = riga.split(/\t|;/).map(function (x) { return x.trim(); });
       if (c.length < 3) { errori.push('Riga ' + (n + 1) + ': servono almeno numero, importo e data.'); return; }
       var imp = importo(c[1]), dataf = data(c[2]);
       if (imp === null || dataf === null) {
-        if (n === 0) return; // intestazione
+        if (n === 0) { lette--; return; } // intestazione
         errori.push('Riga ' + (n + 1) + ': importo o data non leggibili.'); return;
       }
       var scad = c[3] ? data(c[3]) : null;
@@ -95,41 +102,207 @@
       var fine = pag === null ? alData : pag;
       if (scad + DAY < utc('2013-01-01')) { errori.push('Riga ' + (n + 1) + ': ritardo iniziato prima del 2013, fuori dal calcolo (vale la disciplina precedente).'); return; }
       var r = interessi(imp, scad, fine);
-      out.push({ numero: c[0], importo: imp, dataf: dataf, scad: scad, fine: fine, pagata: pag !== null, giorni: r.giorni, interessi: r.tot, oltre: r.oltre });
+      out.push({ numero: c[0], importo: imp, scad: scad, fine: fine, pagata: pag !== null, giorni: r.giorni, interessi: r.tot, oltre: r.oltre, parti: r.parti });
     });
-    return { righe: out, errori: errori, forfait: form.forfait.checked, alData: alData };
+    return { righe: out, errori: errori, lette: lette, termine: termine, forfait: form.forfait.checked };
   }
 
   function td(tr, txt, cls) { var c = tr.insertCell(); c.textContent = txt; if (cls) c.className = cls; return c; }
 
-  function calcola(e) {
-    if (e) e.preventDefault();
+  // ---- motore: mostra i passaggi reali del calcolo ----
+  function semGriglia() {
+    var g = $('m-sem');
+    g.replaceChildren();
+    SEMESTRI.forEach(function (s, i) {
+      var c = document.createElement('i');
+      c.title = semNome(i);
+      g.append(c);
+    });
+  }
+  function riga(testo) {
+    var li = document.createElement('li');
+    var t = document.createElement('span'); t.textContent = testo;
+    var e = document.createElement('em'); e.textContent = '...';
+    li.append(t, e);
+    $('m-log').append(li);
+    return e;
+  }
+  function attendi(ms, id) { return new Promise(function (res) { setTimeout(function () { res(id === corsa); }, RIDOTTO ? 0 : ms); }); }
+  function anima(dur, fn, id) {
+    return new Promise(function (res) {
+      if (RIDOTTO) { fn(1); return res(id === corsa); }
+      var t0 = performance.now();
+      (function step(t) {
+        if (id !== corsa) return res(false);
+        var k = Math.min(1, (t - t0) / dur);
+        fn(1 - Math.pow(1 - k, 3));
+        if (k < 1) requestAnimationFrame(step); else res(true);
+      })(t0);
+    });
+  }
+  function avanza(p) { $('m-bar').style.width = (p * 100) + '%'; $('m-pct').textContent = Math.round(p * 100) + '%'; }
+
+  function motore(r, tot) {
+    var id = ++corsa;
+    var n = r.righe.length;
+    var extra = Math.min(1400, n * 6);
+    $('m-log').replaceChildren();
+    $('m-giorni').textContent = '0';
+    semGriglia();
+    var chips = $('m-sem').children;
+    var usati = {};
+    r.righe.forEach(function (x) { x.parti.forEach(function (p) { usati[p.i] = true; }); });
+    var idx = Object.keys(usati).map(Number).sort(function (a, b) { return a - b; });
+    var motoreEl = $('motore');
+    motoreEl.hidden = false; motoreEl.classList.add('on');
+    $('esito').hidden = true;
+    avanza(0);
+    motoreEl.scrollIntoView({ behavior: RIDOTTO ? 'auto' : 'smooth', block: 'start' });
+
+    var e;
+    return attendi(150, id).then(function (ok) {
+      if (!ok) return false;
+      e = riga('Lettura delle righe incollate');
+      return anima(450 + extra * 0.3, function (k) { avanza(k * 0.15); e.textContent = Math.round(k * r.lette) + ' righe'; }, id);
+    }).then(function (ok) {
+      if (!ok) return false;
+      e.textContent = n + ' fatture riconosciute' + (r.errori.length ? ', ' + r.errori.length + ' da correggere' : '');
+      e.parentNode.classList.add('ok');
+      var prima = Math.min.apply(null, r.righe.map(function (x) { return x.scad; }));
+      var ultima = Math.max.apply(null, r.righe.map(function (x) { return x.scad; }));
+      e = riga('Calcolo delle scadenze a ' + r.termine + ' giorni');
+      return anima(450, function (k) { avanza(0.15 + k * 0.1); }, id).then(function (ok2) {
+        if (ok2) { e.textContent = 'dal ' + it(prima) + ' al ' + it(ultima); e.parentNode.classList.add('ok'); }
+        return ok2;
+      });
+    }).then(function (ok) {
+      if (!ok) return false;
+      e = riga('Ricostruzione dei tassi BCE semestre per semestre');
+      return anima(700 + extra * 0.3, function (k) {
+        avanza(0.25 + k * 0.25);
+        var m = Math.round(k * idx.length);
+        for (var j = 0; j < idx.length; j++) chips[idx[j]].classList.toggle('on', j < m);
+        if (m) e.textContent = semNome(idx[m - 1]) + ' · ' + pct(SEMESTRI[idx[m - 1]][1] + MAGG);
+      }, id);
+    }).then(function (ok) {
+      if (!ok) return false;
+      var tassi = idx.map(function (i) { return SEMESTRI[i][1] + MAGG; });
+      e.textContent = idx.length + (idx.length === 1 ? ' semestre' : ' semestri') + ', tasso da ' + pct(Math.min.apply(null, tassi)) + ' a ' + pct(Math.max.apply(null, tassi));
+      e.parentNode.classList.add('ok');
+      e = riga('Interessi giorno per giorno su ogni fattura');
+      return anima(1000 + extra * 0.4, function (k) {
+        avanza(0.5 + k * 0.35);
+        $('m-giorni').textContent = fmt(Math.round(k * tot.giorni), 0);
+        e.textContent = euro(k * tot.interessi);
+      }, id);
+    }).then(function (ok) {
+      if (!ok) return false;
+      e.textContent = euro(tot.interessi); e.parentNode.classList.add('ok');
+      e = riga('Importi forfettari per costi di recupero');
+      return anima(350, function (k) { avanza(0.85 + k * 0.1); }, id).then(function (ok2) {
+        if (ok2) { e.textContent = r.forfait ? tot.nf + ' × 40 € = ' + euro(tot.forfait) : 'esclusi'; e.parentNode.classList.add('ok'); }
+        return ok2;
+      });
+    }).then(function (ok) {
+      if (!ok) return false;
+      e = riga('Composizione del prospetto');
+      return anima(300, function (k) { avanza(0.95 + k * 0.05); }, id).then(function (ok2) {
+        if (ok2) { e.textContent = 'pronto'; e.parentNode.classList.add('ok'); motoreEl.classList.remove('on'); }
+        return ok2;
+      });
+    });
+  }
+
+  // ---- risultato ----
+  function grafico(r) {
+    var el = $('grafico');
+    el.replaceChildren();
+    el.classList.remove('vis');
+    var per = {};
+    r.righe.forEach(function (x) { x.parti.forEach(function (p) { per[p.i] = (per[p.i] || 0) + p.valore; }); });
+    var idx = Object.keys(per).map(Number).sort(function (a, b) { return a - b; });
+    var max = Math.max.apply(null, idx.map(function (i) { return per[i]; })) || 1;
+    idx.forEach(function (i, k) {
+      var col = document.createElement('div'); col.className = 'col';
+      var v = document.createElement('span'); v.className = 'v'; v.textContent = fmt(per[i], 0) + ' €';
+      var wrap = document.createElement('div'); wrap.className = 'bw';
+      var b = document.createElement('i'); b.style.height = Math.max(2, per[i] / max * 100) + '%';
+      b.style.transitionDelay = (RIDOTTO ? 0 : k * 60) + 'ms';
+      wrap.append(b);
+      var l = document.createElement('span'); l.className = 'l'; l.textContent = semNome(i);
+      var t = document.createElement('span'); t.className = 't'; t.textContent = pct(SEMESTRI[i][1] + MAGG);
+      col.append(v, wrap, l, t);
+      el.append(col);
+    });
+    requestAnimationFrame(function () { requestAnimationFrame(function () { el.classList.add('vis'); }); });
+  }
+
+  function contatore(el, val, dur, f) {
+    if (RIDOTTO) { el.textContent = f(val); return; }
+    var t0 = performance.now();
+    (function step(t) {
+      var k = Math.min(1, (t - t0) / dur);
+      el.textContent = f(val * (1 - Math.pow(1 - k, 3)));
+      if (k < 1) requestAnimationFrame(step);
+    })(t0);
+  }
+
+  function mostra(r, tot) {
+    var tb = $('esito-righe');
+    tb.replaceChildren();
+    var maxg = Math.max.apply(null, r.righe.map(function (x) { return x.giorni; })) || 1;
+    r.righe.forEach(function (x) {
+      var tr = tb.insertRow();
+      td(tr, x.numero); td(tr, euro(x.importo), 'r'); td(tr, it(x.scad), 'r');
+      td(tr, (x.pagata ? 'pagata il ' : 'al ') + it(x.fine), 'r');
+      var c = tr.insertCell(); c.className = 'rit';
+      var bar = document.createElement('i'); bar.style.width = 'calc((100% - 92px) * ' + (x.giorni / maxg).toFixed(4) + ')';
+      var g = document.createElement('span'); g.textContent = x.giorni + ' gg';
+      c.append(bar, g);
+      td(tr, euro(x.interessi), 'r'); td(tr, x.forfait ? euro(x.forfait) : '-', 'r');
+    });
+    $('t-n').textContent = String(r.righe.length);
+    $('t-capitale').textContent = euro(tot.capitale);
+    $('t-interessi').textContent = euro(tot.interessi);
+    $('t-forfait').textContent = euro(tot.forfait);
+    $('k-giorni').textContent = fmt(tot.giorni, 0);
+    $('k-medio').textContent = fmt(r.righe.length ? tot.giorni / r.righe.length : 0, 0) + ' gg';
+    $('k-sem').textContent = String(tot.semestri);
+    $('k-quota').textContent = pct(tot.capitale ? (tot.interessi + tot.forfait) / tot.capitale * 100 : 0);
+    $('nota-oltre').hidden = !tot.oltre;
+    var es = $('esito');
+    es.hidden = false;
+    es.classList.remove('vis');
+    requestAnimationFrame(function () { requestAnimationFrame(function () { es.classList.add('vis'); }); });
+    grafico(r);
+    contatore($('t-totale'), tot.interessi + tot.forfait, 1200, euro);
+  }
+
+  function calcola(ev) {
+    if (ev) ev.preventDefault();
     var r = leggi();
     righe = r.righe;
     var err = $('errori');
     err.replaceChildren();
     r.errori.forEach(function (m) { var li = document.createElement('li'); li.textContent = m; err.append(li); });
     err.hidden = !r.errori.length;
-    var tb = $('esito-righe');
-    tb.replaceChildren();
-    var tc = 0, ti = 0, tf = 0, oltre = false;
+    if (!righe.length) { corsa++; $('motore').hidden = true; $('esito').hidden = true; return; }
+    var tot = { capitale: 0, interessi: 0, forfait: 0, giorni: 0, nf: 0, oltre: false, semestri: 0 };
+    var sem = {};
     righe.forEach(function (x) {
-      var f = r.forfait && x.giorni > 0 ? FORFAIT : 0;
-      x.forfait = f;
-      tc += x.importo; ti += x.interessi; tf += f; oltre = oltre || x.oltre;
-      var tr = tb.insertRow();
-      td(tr, x.numero); td(tr, euro(x.importo), 'r'); td(tr, it(x.scad), 'r');
-      td(tr, (x.pagata ? 'pagata il ' : 'al ') + it(x.fine), 'r');
-      td(tr, String(x.giorni), 'r'); td(tr, euro(x.interessi), 'r'); td(tr, f ? euro(f) : '-', 'r');
+      x.forfait = r.forfait && x.giorni > 0 ? FORFAIT : 0;
+      if (x.forfait) tot.nf++;
+      tot.capitale += x.importo; tot.interessi += x.interessi; tot.forfait += x.forfait; tot.giorni += x.giorni;
+      tot.oltre = tot.oltre || x.oltre;
+      x.parti.forEach(function (p) { sem[p.i] = 1; });
     });
-    $('t-n').textContent = String(righe.length);
-    $('t-capitale').textContent = euro(tc);
-    $('t-interessi').textContent = euro(ti);
-    $('t-forfait').textContent = euro(tf);
-    $('t-totale').textContent = euro(ti + tf);
-    $('nota-oltre').hidden = !oltre;
-    $('esito').hidden = !righe.length;
-    if (righe.length) $('esito').scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+    tot.semestri = Object.keys(sem).length;
+    var btn = form.querySelector('.go');
+    btn.disabled = true;
+    motore(r, tot).then(function (ok) {
+      btn.disabled = false;
+      if (ok) mostra(r, tot);
+    });
   }
 
   form.addEventListener('submit', calcola);

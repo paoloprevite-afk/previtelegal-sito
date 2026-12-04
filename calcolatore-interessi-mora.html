@@ -12,7 +12,7 @@
 <link rel="preload" href="assets/fonts/schibsted-grotesk-800.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="assets/fonts.css?v=ms30nov">
 <link rel="stylesheet" href="assets/factoring.css?v=ms30nov">
-<link rel="stylesheet" href="assets/calcolatore.css?v=c1">
+<link rel="stylesheet" href="assets/calcolatore.css?v=c2">
 <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebApplication","name":"Calcolatore degli interessi di mora","url":"https://previtelegal.it/calcolatore-interessi-mora","applicationCategory":"FinanceApplication","operatingSystem":"Web","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"},"provider":{"@id":"https://previtelegal.it/#studio"},"description":"Calcola gli interessi di mora del d.lgs. 231/2002 su una o più fatture verso pubbliche amministrazioni, aziende sanitarie e imprese, semestre per semestre, con i 40 euro per fattura."},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://previtelegal.it/"},{"@type":"ListItem","position":2,"name":"Factoring e grandi debitori","item":"https://previtelegal.it/factoring"},{"@type":"ListItem","position":3,"name":"Calcolatore interessi di mora","item":"https://previtelegal.it/calcolatore-interessi-mora"}]}]}</script>
 </head>
 <body>
@@ -47,23 +47,42 @@
 <textarea id="fatture" name="fatture" spellcheck="false" placeholder="FT 101/2025	12.400,00	15/01/2025"></textarea>
 <ul class="err" id="errori" hidden></ul>
 <div class="bt">
-<button type="submit" class="btn">Calcola</button>
+<button type="submit" class="btn go">Avvia il calcolo</button>
 <button type="button" class="btn gh" id="esempio">Prova con un esempio</button>
 </div>
 </form>
 
-<div class="esito" id="esito" hidden>
-<h2 class="h2b up" style="margin-top:0">Il risultato</h2>
-<div class="tot" style="margin-top:28px">
-<div><span>Fatture</span><b id="t-n">0</b></div>
-<div><span>Capitale</span><b id="t-capitale">0</b></div>
-<div><span>Interessi di mora</span><b id="t-interessi">0</b></div>
-<div><span>Importi forfettari</span><b id="t-forfait">0</b></div>
-<div><span>Da chiedere oltre al capitale</span><b id="t-totale">0</b></div>
+<div class="motore" id="motore" hidden aria-live="polite">
+<div class="m-top"><span class="m-dot" aria-hidden="true"></span><b>Motore di calcolo</b><span class="m-pct" id="m-pct">0%</span></div>
+<div class="m-bar"><i id="m-bar"></i></div>
+<div class="m-grid">
+<ol class="m-log" id="m-log"></ol>
+<div class="m-side">
+<div class="m-count"><span>Giorni di ritardo analizzati</span><b id="m-giorni">0</b></div>
+<div class="m-sem" id="m-sem" aria-hidden="true"></div>
+<p class="m-leg">Semestri BCE dal 2013</p>
 </div>
+</div>
+</div>
+
+<div class="esito" id="esito" hidden>
+<div class="big">
+<span>Da chiedere oltre al capitale</span>
+<b id="t-totale">0</b>
+<p><span id="t-interessi">0</span> di interessi di mora e <span id="t-forfait">0</span> di importi forfettari, su <span id="t-n">0</span> fatture per <span id="t-capitale">0</span> di capitale.</p>
+</div>
+<div class="kp">
+<div><span>Giorni di ritardo complessivi</span><b id="k-giorni">0</b></div>
+<div><span>Ritardo medio per fattura</span><b id="k-medio">0</b></div>
+<div><span>Semestri attraversati</span><b id="k-sem">0</b></div>
+<div><span>Interessi in rapporto al capitale</span><b id="k-quota">0</b></div>
+</div>
+<h3 class="sh">Interessi maturati semestre per semestre</h3>
+<div class="sc" id="grafico" role="img" aria-label="Interessi maturati per semestre"></div>
+<h3 class="sh">Fattura per fattura</h3>
 <div class="tw">
 <table>
-<thead><tr><th>Fattura</th><th class="r">Capitale</th><th class="r">Scadenza</th><th class="r">Fino al</th><th class="r">Giorni di ritardo</th><th class="r">Interessi</th><th class="r">Forfait</th></tr></thead>
+<thead><tr><th>Fattura</th><th class="r">Capitale</th><th class="r">Scadenza</th><th class="r">Fino al</th><th>Ritardo</th><th class="r">Interessi</th><th class="r">Forfait</th></tr></thead>
 <tbody id="esito-righe"></tbody>
 </table>
 </div>
@@ -123,7 +142,7 @@
 <p class="legal">Avv. Paolo Previte, Ordine degli Avvocati di Crotone, P. IVA 03872180793, PEC paolo.previte@pec.it. Avv. Roberto Previte, patrocinante in Cassazione, Ordine degli Avvocati di Crotone, P. IVA 12350540154, PEC previte@legalmail.it. Due professionisti distinti, ciascuno responsabile dei propri incarichi. <a href="privacy" style="text-decoration:underline">Privacy e cookie</a> · <a href="privacy#accessibilita" style="text-decoration:underline">Accessibilità</a></p></div></footer>
 </div>
 
-<script src="assets/calcolatore.js?v=c1" defer></script>
+<script src="assets/calcolatore.js?v=c2" defer></script>
 <script src="assets/moduli.js?v=ms30nov" defer></script>
 </body>
 </html>
