@@ -30,22 +30,27 @@
   function pct(v) { return fmt(v) + '%'; }
   function semNome(i) { var s = SEMESTRI[i][0]; return (s.slice(5, 7) === '01' ? 'I' : 'II') + ' ' + s.slice(0, 4); }
 
-  function data(s) {
-    s = (s || '').trim();
-    var m = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})$/);
+  // Date: gg/mm/aaaa, aaaa-mm-gg o numero di serie di Excel
+  function data(v) {
+    if (typeof v === 'number') return v > 20000 && v < 80000 ? Date.UTC(1899, 11, 30) + Math.round(v) * DAY : null;
+    var s = String(v || '').trim();
+    if (/^\d{5}(\.\d+)?$/.test(s)) return data(parseFloat(s));
+    var m = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})/);
     if (m) { var y = +m[3]; if (y < 100) y += 2000; return Date.UTC(y, +m[2] - 1, +m[1]); }
-    m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
     if (m) return Date.UTC(+m[1], +m[2] - 1, +m[3]);
     return null;
   }
-  function importo(s) {
-    s = (s || '').replace(/[€\s]/g, '');
+  function importo(v) {
+    if (typeof v === 'number') return isFinite(v) ? v : null;
+    var s = String(v || '').replace(/[€\s]/g, '');
     if (!s) return null;
     if (/,\d{1,2}$/.test(s)) s = s.replace(/\./g, '').replace(',', '.');
     else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
     else s = s.replace(/,/g, '');
-    var v = parseFloat(s);
-    return isFinite(v) ? v : null;
+    if (!/^-?\d+(\.\d+)?$/.test(s)) return null;
+    var n = parseFloat(s);
+    return isFinite(n) ? n : null;
   }
 
   // Interessi dal giorno dopo la scadenza al giorno del pagamento, semestre per semestre.
@@ -77,47 +82,233 @@
   if (!form) return;
   var righe = [];
   var corsa = 0;
+  var modo = 'mano';      // mano | file
+  var scadModo = 'unica'; // unica | piu
+  var daFile = [];        // righe lette dal file
 
+  // ---------- inserimento a mano: slot ----------
+  function nuovoSlot(vals) {
+    var n = $('t-slot').content.firstElementChild.cloneNode(true);
+    vals = vals || {};
+    n.querySelector('[name=importo]').value = vals.importo || '';
+    n.querySelector('[name=data]').value = vals.data || '';
+    n.querySelector('[name=pagato]').value = vals.pagato || '';
+    n.querySelector('[name=nf]').value = vals.nf || 1;
+    n.querySelector('.rm').addEventListener('click', function () { n.remove(); numera(); });
+    $('slots').append(n);
+    numera();
+    return n;
+  }
+  function numera() {
+    var s = $('slots').children;
+    for (var i = 0; i < s.length; i++) {
+      s[i].querySelector('.sn').textContent = scadModo === 'unica' ? 'Credito' : 'Scadenza ' + (i + 1);
+      s[i].querySelector('.rm').hidden = scadModo === 'unica' || s.length < 2;
+      s[i].querySelector('.ld').textContent = form.tipodata.value === 'ric' ? 'Data di ricevimento' : 'Scadenza';
+    }
+  }
+  function setScad(m) {
+    scadModo = m;
+    form.querySelectorAll('[data-scad]').forEach(function (b) { var on = b.getAttribute('data-scad') === m; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+    $('h-unica').hidden = m !== 'unica'; $('h-piu').hidden = m !== 'piu';
+    $('aggiungi').hidden = m !== 'piu';
+    var s = $('slots');
+    if (m === 'unica') { while (s.children.length > 1) s.lastElementChild.remove(); }
+    if (!s.children.length) nuovoSlot();
+    if (m === 'piu' && s.children.length < 2) nuovoSlot();
+    numera();
+  }
+  function setModo(m) {
+    modo = m;
+    form.querySelectorAll('[data-modo]').forEach(function (b) { var on = b.getAttribute('data-modo') === m; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
+    $('p-mano').hidden = m !== 'mano'; $('p-file').hidden = m !== 'file';
+  }
+  function setTipoData(v) {
+    form.tipodata.value = v;
+    var ric = v === 'ric';
+    $('l-tipo').hidden = !ric; $('l-termine').hidden = !ric;
+    numera();
+  }
+
+  // ---------- lettura dei file ----------
+  function leggiCSV(testo) {
+    testo = testo.replace(/^﻿/, '');
+    var prima = testo.split(/\r?\n/)[0] || '';
+    var sep = ['\t', ';', ','].map(function (c) { return [c, prima.split(c).length]; }).sort(function (a, b) { return b[1] - a[1]; })[0][0];
+    var out = [], riga = [], cella = '', q = false;
+    for (var i = 0; i < testo.length; i++) {
+      var ch = testo[i];
+      if (q) {
+        if (ch === '"') { if (testo[i + 1] === '"') { cella += '"'; i++; } else q = false; }
+        else cella += ch;
+      } else if (ch === '"') q = true;
+      else if (ch === sep) { riga.push(cella); cella = ''; }
+      else if (ch === '\n' || ch === '\r') {
+        if (ch === '\r' && testo[i + 1] === '\n') i++;
+        riga.push(cella); out.push(riga); riga = []; cella = '';
+      } else cella += ch;
+    }
+    if (cella || riga.length) { riga.push(cella); out.push(riga); }
+    return out;
+  }
+  function leggiXLSX(buf) {
+    var u = new Uint8Array(buf), dv = new DataView(buf);
+    var e = u.length - 22;
+    while (e >= 0 && dv.getUint32(e, true) !== 0x06054b50) e--;
+    if (e < 0) return Promise.reject(new Error('zip'));
+    var n = dv.getUint16(e + 10, true), off = dv.getUint32(e + 16, true), files = {};
+    for (var i = 0; i < n; i++) {
+      var comp = dv.getUint16(off + 10, true), cs = dv.getUint32(off + 20, true);
+      var fl = dv.getUint16(off + 28, true), xl = dv.getUint16(off + 30, true), cl = dv.getUint16(off + 32, true);
+      var lho = dv.getUint32(off + 42, true);
+      files[new TextDecoder().decode(u.subarray(off + 46, off + 46 + fl))] = { comp: comp, cs: cs, lho: lho };
+      off += 46 + fl + xl + cl;
+    }
+    function leggi(nome) {
+      var f = files[nome];
+      if (!f) return Promise.resolve(null);
+      var s = f.lho + 30 + dv.getUint16(f.lho + 26, true) + dv.getUint16(f.lho + 28, true);
+      var d = u.slice(s, s + f.cs);
+      if (f.comp === 0) return Promise.resolve(new TextDecoder().decode(d));
+      if (typeof DecompressionStream === 'undefined') return Promise.reject(new Error('browser'));
+      return new Response(new Blob([d]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+    }
+    var foglio = Object.keys(files).filter(function (k) { return /^xl\/worksheets\/sheet\d+\.xml$/.test(k); })
+      .sort(function (a, b) { return parseInt(a.match(/\d+/)) - parseInt(b.match(/\d+/)); })[0];
+    return Promise.all([leggi('xl/sharedStrings.xml'), leggi(foglio)]).then(function (x) {
+      var p = new DOMParser(), ss = [];
+      if (x[0]) { var si = p.parseFromString(x[0], 'application/xml').getElementsByTagName('si'); for (var k = 0; k < si.length; k++) ss.push(si[k].textContent); }
+      var doc = p.parseFromString(x[1] || '', 'application/xml'), rows = [];
+      var rr = doc.getElementsByTagName('row');
+      for (var r = 0; r < rr.length; r++) {
+        var row = [], cc = rr[r].getElementsByTagName('c');
+        for (var c = 0; c < cc.length; c++) {
+          var ref = cc[c].getAttribute('r') || '', col = 0, lettere = ref.replace(/\d+/g, '');
+          for (var j = 0; j < lettere.length; j++) col = col * 26 + lettere.charCodeAt(j) - 64;
+          var t = cc[c].getAttribute('t'), vEl = cc[c].getElementsByTagName('v')[0], val;
+          if (t === 's') val = ss[+(vEl ? vEl.textContent : 0)];
+          else if (t === 'inlineStr' || t === 'str') val = cc[c].textContent;
+          else val = vEl ? parseFloat(vEl.textContent) : '';
+          row[(col || c + 1) - 1] = val;
+        }
+        rows.push(row);
+      }
+      return rows;
+    });
+  }
+  function colonne(rows) {
+    // cerca l'intestazione nelle prime righe
+    var map = { imp: -1, scad: -1, ric: -1, pag: -1 }, h = -1;
+    for (var r = 0; r < Math.min(rows.length, 6) && h < 0; r++) {
+      var row = rows[r] || [];
+      row.forEach(function (v, c) {
+        if (typeof v !== 'string') return;
+        var s = v.toLowerCase();
+        if (map.imp < 0 && /(importo|totale|ammontare|valore|euro|€|dovuto|residuo)/.test(s)) map.imp = c;
+        else if (map.scad < 0 && /scaden/.test(s)) map.scad = c;
+        else if (map.pag < 0 && /(pagat|pagament|incass|saldat)/.test(s)) map.pag = c;
+        else if (map.ric < 0 && /(data|ricev|emiss|fattura|documento)/.test(s)) map.ric = c;
+      });
+      if (map.imp >= 0 && (map.scad >= 0 || map.ric >= 0)) h = r;
+      else map = { imp: -1, scad: -1, ric: -1, pag: -1 };
+    }
+    if (h < 0) {
+      // senza intestazione: prima colonna di importi, poi le colonne di date in ordine
+      var campione = rows.find(function (r) { return r && r.length; }) || [];
+      var date = [];
+      campione.forEach(function (v, c) {
+        if (map.imp < 0 && importo(v) !== null && !(typeof v === 'number' && data(v) !== null && v > 30000)) map.imp = c;
+        else if (data(v) !== null) date.push(c);
+      });
+      map.scad = date.length ? date[0] : -1;
+      map.pag = date.length > 1 ? date[1] : -1;
+    }
+    return { map: map, h: h };
+  }
+  function caricaFile(file) {
+    var box = $('letto');
+    box.hidden = false; box.className = 'letto';
+    box.textContent = 'Lettura di ' + file.name + '...';
+    var xlsx = /\.xlsx$/i.test(file.name);
+    var p = xlsx ? file.arrayBuffer().then(leggiXLSX) : file.text().then(leggiCSV);
+    p.then(function (rows) {
+      var c = colonne(rows), m = c.map;
+      var intest = c.h >= 0 ? rows[c.h] : null;
+      if (m.imp < 0 || (m.scad < 0 && m.ric < 0)) throw new Error('colonne');
+      var usaRic = m.scad < 0;
+      var colData = usaRic ? m.ric : m.scad;
+      daFile = [];
+      var scartate = 0;
+      rows.forEach(function (r, i) {
+        if (i <= c.h || !r) return;
+        var imp = importo(r[m.imp]), d = data(r[colData]);
+        if (imp === null && d === null) return;
+        if (imp === null || d === null || imp <= 0) { scartate++; return; }
+        daFile.push({ voce: 'Riga ' + (i + 1), importo: imp, data: d, pagato: m.pag >= 0 ? data(r[m.pag]) : null, nf: 1 });
+      });
+      if (!daFile.length) throw new Error('vuoto');
+      setTipoData(usaRic ? 'ric' : 'scad');
+      var nome = function (k) { return intest && typeof intest[k] === 'string' ? '«' + intest[k].trim() + '»' : 'colonna ' + String.fromCharCode(65 + k); };
+      box.replaceChildren();
+      var b = document.createElement('b');
+      b.textContent = daFile.length + ' importi letti per ' + euro(daFile.reduce(function (s, x) { return s + x.importo; }, 0));
+      var p1 = document.createElement('span');
+      p1.textContent = 'Importo da ' + nome(m.imp) + ', ' + (usaRic ? 'data della fattura da ' : 'scadenza da ') + nome(colData) +
+        (m.pag >= 0 ? ', pagamento da ' + nome(m.pag) : '') + '.' + (scartate ? ' ' + scartate + ' righe senza importo o data valida sono state saltate.' : '');
+      box.append(b, p1);
+      box.classList.add('ok');
+    }).catch(function (err) {
+      daFile = [];
+      box.classList.add('no');
+      box.textContent = err && err.message === 'browser' ? 'Questo browser non riesce ad aprire i file Excel: salva il file come CSV e riprova.' :
+        'Non ho trovato una colonna con gli importi e una con le date. Controlla il file, oppure salvalo come CSV con le colonne Importo e Scadenza.';
+    });
+  }
+
+  // ---------- raccolta dei dati ----------
   function leggi() {
     var tipo = form.tipo.value;
     var termine = parseInt(form.termine.value, 10);
     if (!isFinite(termine) || termine < 0) termine = tipo === 'ssn' ? 60 : 30;
+    var ric = form.tipodata.value === 'ric';
     var alData = data(form.aldata.value) || oggi();
-    var out = [], errori = [], lette = 0;
-    form.fatture.value.split(/\r?\n/).forEach(function (riga, n) {
-      if (!riga.trim()) return;
-      lette++;
-      var c = riga.split(/\t|;/).map(function (x) { return x.trim(); });
-      if (c.length < 3) { errori.push('Riga ' + (n + 1) + ': servono almeno numero, importo e data.'); return; }
-      var imp = importo(c[1]), dataf = data(c[2]);
-      if (imp === null || dataf === null) {
-        if (n === 0) { lette--; return; } // intestazione
-        errori.push('Riga ' + (n + 1) + ': importo o data non leggibili.'); return;
+    var voci = [], errori = [];
+    if (modo === 'file') {
+      voci = daFile.slice();
+      if (!voci.length) errori.push('Carica prima un file con importi e date.');
+    } else {
+      var s = $('slots').children;
+      for (var i = 0; i < s.length; i++) {
+        var nome = scadModo === 'unica' ? 'Credito' : 'Scadenza ' + (i + 1);
+        var vi = s[i].querySelector('[name=importo]').value, vd = s[i].querySelector('[name=data]').value;
+        if (!vi && !vd) continue;
+        var imp = importo(vi), d = data(vd);
+        if (imp === null || imp <= 0) { errori.push(nome + ': importo non leggibile.'); continue; }
+        if (d === null) { errori.push(nome + ': manca la data.'); continue; }
+        var vp = s[i].querySelector('[name=pagato]').value;
+        var nf = parseInt(s[i].querySelector('[name=nf]').value, 10);
+        voci.push({ voce: nome, importo: imp, data: d, pagato: vp ? data(vp) : null, nf: isFinite(nf) && nf > 0 ? nf : 1 });
       }
-      var scad = c[3] ? data(c[3]) : null;
-      if (c[3] && scad === null) { errori.push('Riga ' + (n + 1) + ': data di scadenza non leggibile.'); return; }
-      if (scad === null) scad = dataf + termine * DAY;
-      var pag = c[4] ? data(c[4]) : null;
-      if (c[4] && pag === null) { errori.push('Riga ' + (n + 1) + ': data di pagamento non leggibile.'); return; }
-      var fine = pag === null ? alData : pag;
-      if (scad + DAY < utc('2013-01-01')) { errori.push('Riga ' + (n + 1) + ': ritardo iniziato prima del 2013, fuori dal calcolo (vale la disciplina precedente).'); return; }
-      var r = interessi(imp, scad, fine);
-      out.push({ numero: c[0], importo: imp, scad: scad, fine: fine, pagata: pag !== null, giorni: r.giorni, interessi: r.tot, oltre: r.oltre, parti: r.parti });
+      if (!voci.length && !errori.length) errori.push('Inserisci almeno un importo con la sua data.');
+    }
+    var out = [];
+    voci.forEach(function (v) {
+      var scad = ric ? v.data + termine * DAY : v.data;
+      var fine = v.pagato === null || v.pagato === undefined ? alData : v.pagato;
+      if (scad + DAY < utc('2013-01-01')) { errori.push(v.voce + ': ritardo iniziato prima del 2013, fuori dal calcolo (vale la disciplina precedente).'); return; }
+      var r = interessi(v.importo, scad, fine);
+      out.push({ voce: v.voce, importo: v.importo, nf: v.nf, scad: scad, fine: fine, pagata: v.pagato !== null && v.pagato !== undefined, giorni: r.giorni, interessi: r.tot, oltre: r.oltre, parti: r.parti });
     });
-    return { righe: out, errori: errori, lette: lette, termine: termine, forfait: form.forfait.checked };
+    return { righe: out, errori: errori, lette: voci.length, termine: ric ? termine : null, forfait: form.forfait.checked };
   }
 
   function td(tr, txt, cls) { var c = tr.insertCell(); c.textContent = txt; if (cls) c.className = cls; return c; }
 
-  // ---- motore: mostra i passaggi reali del calcolo ----
+  // ---------- motore: mostra i passaggi reali del calcolo ----------
   function semGriglia() {
     var g = $('m-sem');
     g.replaceChildren();
-    SEMESTRI.forEach(function (s, i) {
-      var c = document.createElement('i');
-      c.title = semNome(i);
-      g.append(c);
-    });
+    SEMESTRI.forEach(function (s, i) { var c = document.createElement('i'); c.title = semNome(i); g.append(c); });
   }
   function riga(testo) {
     var li = document.createElement('li');
@@ -162,17 +353,17 @@
     var e;
     return attendi(150, id).then(function (ok) {
       if (!ok) return false;
-      e = riga('Lettura delle righe incollate');
-      return anima(450 + extra * 0.3, function (k) { avanza(k * 0.15); e.textContent = Math.round(k * r.lette) + ' righe'; }, id);
+      e = riga('Lettura dei crediti');
+      return anima(450 + extra * 0.3, function (k) { avanza(k * 0.15); e.textContent = Math.round(k * r.lette) + ' voci'; }, id);
     }).then(function (ok) {
       if (!ok) return false;
-      e.textContent = n + ' fatture riconosciute' + (r.errori.length ? ', ' + r.errori.length + ' da correggere' : '');
+      e.textContent = n + (n === 1 ? ' voce' : ' voci') + ' per ' + euro(tot.capitale) + (r.errori.length ? ', ' + r.errori.length + ' da correggere' : '');
       e.parentNode.classList.add('ok');
       var prima = Math.min.apply(null, r.righe.map(function (x) { return x.scad; }));
       var ultima = Math.max.apply(null, r.righe.map(function (x) { return x.scad; }));
-      e = riga('Calcolo delle scadenze a ' + r.termine + ' giorni');
+      e = riga(r.termine === null ? 'Verifica delle scadenze' : 'Calcolo delle scadenze a ' + r.termine + ' giorni');
       return anima(450, function (k) { avanza(0.15 + k * 0.1); }, id).then(function (ok2) {
-        if (ok2) { e.textContent = 'dal ' + it(prima) + ' al ' + it(ultima); e.parentNode.classList.add('ok'); }
+        if (ok2) { e.textContent = prima === ultima ? 'scadenza ' + it(prima) : 'dal ' + it(prima) + ' al ' + it(ultima); e.parentNode.classList.add('ok'); }
         return ok2;
       });
     }).then(function (ok) {
@@ -186,10 +377,12 @@
       }, id);
     }).then(function (ok) {
       if (!ok) return false;
-      var tassi = idx.map(function (i) { return SEMESTRI[i][1] + MAGG; });
-      e.textContent = idx.length + (idx.length === 1 ? ' semestre' : ' semestri') + ', tasso da ' + pct(Math.min.apply(null, tassi)) + ' a ' + pct(Math.max.apply(null, tassi));
+      if (idx.length) {
+        var tassi = idx.map(function (i) { return SEMESTRI[i][1] + MAGG; });
+        e.textContent = idx.length + (idx.length === 1 ? ' semestre' : ' semestri') + ', tasso da ' + pct(Math.min.apply(null, tassi)) + ' a ' + pct(Math.max.apply(null, tassi));
+      } else e.textContent = 'nessun ritardo maturato';
       e.parentNode.classList.add('ok');
-      e = riga('Interessi giorno per giorno su ogni fattura');
+      e = riga('Interessi giorno per giorno');
       return anima(1000 + extra * 0.4, function (k) {
         avanza(0.5 + k * 0.35);
         $('m-giorni').textContent = fmt(Math.round(k * tot.giorni), 0);
@@ -213,7 +406,7 @@
     });
   }
 
-  // ---- risultato ----
+  // ---------- risultato ----------
   function grafico(r) {
     var el = $('grafico');
     el.replaceChildren();
@@ -253,7 +446,7 @@
     var maxg = Math.max.apply(null, r.righe.map(function (x) { return x.giorni; })) || 1;
     r.righe.forEach(function (x) {
       var tr = tb.insertRow();
-      td(tr, x.numero); td(tr, euro(x.importo), 'r'); td(tr, it(x.scad), 'r');
+      td(tr, x.voce + (x.nf > 1 ? ' (' + x.nf + ' fatture)' : '')); td(tr, euro(x.importo), 'r'); td(tr, it(x.scad), 'r');
       td(tr, (x.pagata ? 'pagata il ' : 'al ') + it(x.fine), 'r');
       var c = tr.insertCell(); c.className = 'rit';
       var bar = document.createElement('i'); bar.style.width = 'calc((100% - 92px) * ' + (x.giorni / maxg).toFixed(4) + ')';
@@ -261,7 +454,7 @@
       c.append(bar, g);
       td(tr, euro(x.interessi), 'r'); td(tr, x.forfait ? euro(x.forfait) : '-', 'r');
     });
-    $('t-n').textContent = String(r.righe.length);
+    $('t-n').textContent = String(tot.fatture);
     $('t-capitale').textContent = euro(tot.capitale);
     $('t-interessi').textContent = euro(tot.interessi);
     $('t-forfait').textContent = euro(tot.forfait);
@@ -287,11 +480,12 @@
     r.errori.forEach(function (m) { var li = document.createElement('li'); li.textContent = m; err.append(li); });
     err.hidden = !r.errori.length;
     if (!righe.length) { corsa++; $('motore').hidden = true; $('esito').hidden = true; return; }
-    var tot = { capitale: 0, interessi: 0, forfait: 0, giorni: 0, nf: 0, oltre: false, semestri: 0 };
+    var tot = { capitale: 0, interessi: 0, forfait: 0, giorni: 0, nf: 0, fatture: 0, oltre: false, semestri: 0 };
     var sem = {};
     righe.forEach(function (x) {
-      x.forfait = r.forfait && x.giorni > 0 ? FORFAIT : 0;
-      if (x.forfait) tot.nf++;
+      x.forfait = r.forfait && x.giorni > 0 ? FORFAIT * x.nf : 0;
+      if (x.forfait) tot.nf += x.nf;
+      tot.fatture += x.nf;
       tot.capitale += x.importo; tot.interessi += x.interessi; tot.forfait += x.forfait; tot.giorni += x.giorni;
       tot.oltre = tot.oltre || x.oltre;
       x.parti.forEach(function (p) { sem[p.i] = 1; });
@@ -305,20 +499,32 @@
     });
   }
 
+  // ---------- eventi ----------
   form.addEventListener('submit', calcola);
+  form.querySelectorAll('[data-modo]').forEach(function (b) { b.addEventListener('click', function () { setModo(b.getAttribute('data-modo')); }); });
+  form.querySelectorAll('[data-scad]').forEach(function (b) { b.addEventListener('click', function () { setScad(b.getAttribute('data-scad')); }); });
+  $('aggiungi').addEventListener('click', function () { var n = nuovoSlot(); n.querySelector('[name=importo]').focus(); });
+  form.tipodata.addEventListener('change', function () { setTipoData(form.tipodata.value); });
   form.tipo.addEventListener('change', function () { form.termine.value = form.tipo.value === 'ssn' ? 60 : 30; });
+  $('file').addEventListener('change', function () { if (this.files[0]) caricaFile(this.files[0]); });
+  var drop = $('drop');
+  ['dragenter', 'dragover'].forEach(function (t) { drop.addEventListener(t, function (e) { e.preventDefault(); drop.classList.add('hov'); }); });
+  ['dragleave', 'drop'].forEach(function (t) { drop.addEventListener(t, function (e) { e.preventDefault(); drop.classList.remove('hov'); }); });
+  drop.addEventListener('drop', function (e) { var f = e.dataTransfer && e.dataTransfer.files[0]; if (f) caricaFile(f); });
+
   $('esempio').addEventListener('click', function () {
-    form.tipo.value = 'ssn'; form.termine.value = 60;
-    form.fatture.value = 'FT 101/2025\t12.400,00\t15/01/2025\n' +
-      'FT 188/2025\t8.950,50\t20/03/2025\n' +
-      'FT 240/2025\t21.300,00\t10/05/2025\t\t30/11/2025\n' +
-      'FT 015/2026\t4.780,00\t12/01/2026';
+    setModo('mano'); setTipoData('scad'); setScad('piu');
+    $('slots').replaceChildren();
+    nuovoSlot({ importo: '12.400,00', data: '2025-03-16', nf: 3 });
+    nuovoSlot({ importo: '8.950,50', data: '2025-05-19', nf: 2 });
+    nuovoSlot({ importo: '21.300,00', data: '2025-07-09', pagato: '2025-11-30', nf: 4 });
+    nuovoSlot({ importo: '4.780,00', data: '2026-03-13', nf: 1 });
     calcola();
   });
   $('scarica').addEventListener('click', function () {
-    var rows = [['Fattura', 'Capitale', 'Scadenza', 'Fine calcolo', 'Giorni di ritardo', 'Interessi', 'Forfait 40 euro']];
+    var rows = [['Voce', 'Capitale', 'Fatture', 'Scadenza', 'Fine calcolo', 'Giorni di ritardo', 'Interessi', 'Importi forfettari']];
     righe.forEach(function (x) {
-      rows.push([x.numero, x.importo.toFixed(2).replace('.', ','), it(x.scad), it(x.fine), x.giorni, x.interessi.toFixed(2).replace('.', ','), x.forfait ? '40,00' : '0,00']);
+      rows.push([x.voce, x.importo.toFixed(2).replace('.', ','), x.nf, it(x.scad), it(x.fine), x.giorni, x.interessi.toFixed(2).replace('.', ','), x.forfait.toFixed(2).replace('.', ',')]);
     });
     var csv = rows.map(function (r) { return r.map(function (v) { v = String(v); return /[;"\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(';'); }).join('\r\n');
     var url = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
@@ -337,4 +543,6 @@
     });
   }
   form.aldata.value = iso(oggi());
+  setScad('unica');
+  setTipoData('scad');
 })();

@@ -12,7 +12,7 @@
 <link rel="preload" href="assets/fonts/schibsted-grotesk-800.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="assets/fonts.css?v=ms30nov">
 <link rel="stylesheet" href="assets/factoring.css?v=ms30nov">
-<link rel="stylesheet" href="assets/calcolatore.css?v=c2">
+<link rel="stylesheet" href="assets/calcolatore.css?v=c4">
 <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebApplication","name":"Calcolatore degli interessi di mora","url":"https://previtelegal.it/calcolatore-interessi-mora","applicationCategory":"FinanceApplication","operatingSystem":"Web","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"},"provider":{"@id":"https://previtelegal.it/#studio"},"description":"Calcola gli interessi di mora del d.lgs. 231/2002 su una o più fatture verso pubbliche amministrazioni, aziende sanitarie e imprese, semestre per semestre, con i 40 euro per fattura."},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://previtelegal.it/"},{"@type":"ListItem","position":2,"name":"Factoring e grandi debitori","item":"https://previtelegal.it/factoring"},{"@type":"ListItem","position":3,"name":"Calcolatore interessi di mora","item":"https://previtelegal.it/calcolatore-interessi-mora"}]}]}</script>
 </head>
 <body>
@@ -23,34 +23,73 @@
 <div>
 <p class="grp"><i aria-hidden="true"></i>Crediti</p>
 <h1 class="h1 up">Calcolatore interessi di mora</h1>
-<p class="lead">Interessi per ritardato pagamento sulle fatture verso pubbliche amministrazioni, aziende sanitarie e imprese, calcolati semestre per semestre con il tasso di legge. Anche su centinaia di fatture insieme.</p>
+<p class="lead">Interessi per ritardato pagamento sulle fatture verso pubbliche amministrazioni, aziende sanitarie e imprese, calcolati semestre per semestre con il tasso di legge. Per un singolo importo, per più scadenze o per un intero file di fatture.</p>
 </div>
 </section>
 
 <section>
 <div class="in" style="padding-top:24px">
 <form class="calc" id="calc" novalidate>
+<div class="seg" role="tablist" aria-label="Come inserire i crediti">
+<button type="button" role="tab" class="on" aria-selected="true" data-modo="mano">Inserisci gli importi</button>
+<button type="button" role="tab" aria-selected="false" data-modo="file">Carica Excel o CSV</button>
+</div>
+
+<div class="pane" id="p-mano">
+<div class="seg sm" role="radiogroup" aria-label="Scadenze">
+<button type="button" class="on" data-scad="unica" aria-pressed="true">Un'unica scadenza</button>
+<button type="button" data-scad="piu" aria-pressed="false">Più scadenze</button>
+</div>
+<p class="hint" id="h-unica">Metti l'importo complessivo, anche se somma più fatture, e la scadenza comune.</p>
+<p class="hint" id="h-piu" hidden>Una riga per ogni scadenza diversa. In ogni riga puoi sommare le fatture che scadono lo stesso giorno.</p>
+<div class="slots" id="slots"></div>
+<button type="button" class="add" id="aggiungi" hidden>+ Aggiungi una scadenza</button>
+</div>
+
+<div class="pane" id="p-file" hidden>
+<label class="drop" id="drop">
+<input type="file" id="file" accept=".xlsx,.csv,.txt,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+<b>Trascina qui il file, o tocca per sceglierlo</b>
+<span>Excel (.xlsx) o CSV. Servono una colonna con l'importo e una con la scadenza (o la data della fattura). Se c'è, anche la data di pagamento.</span>
+</label>
+<div class="letto" id="letto" hidden></div>
+</div>
+
 <div class="opz">
-<label>Chi è il debitore
+<label>Le date indicate sono
+<select name="tipodata">
+<option value="scad">Date di scadenza</option>
+<option value="ric">Date di ricevimento della fattura</option>
+</select>
+</label>
+<label id="l-tipo" hidden>Chi è il debitore
 <select name="tipo">
-<option value="ssn">Azienda sanitaria o ospedaliera (60 giorni)</option>
-<option value="pa">Altra pubblica amministrazione (30 giorni)</option>
+<option value="ssn">Azienda sanitaria (60 giorni)</option>
+<option value="pa">Altra PA (30 giorni)</option>
 <option value="imp">Impresa (30 giorni salvo patto diverso)</option>
 </select>
 </label>
-<label>Giorni per pagare<input type="number" name="termine" value="60" min="0" max="365"></label>
+<label id="l-termine" hidden>Giorni per pagare<input type="number" name="termine" value="60" min="0" max="365"></label>
 <label>Calcola fino al<input type="date" name="aldata"></label>
-<label class="ck"><input type="checkbox" name="forfait" checked>Aggiungi 40 € per ogni fattura</label>
+<label class="ck"><input type="checkbox" name="forfait" checked>40 € per ogni fattura</label>
 </div>
-<label for="fatture">Le fatture, una per riga</label>
-<p class="hint">Incolla da Excel le colonne <code>numero · importo · data di ricevimento</code>, e se le hai <code>data di scadenza · data di pagamento</code>. Senza scadenza si contano i giorni per pagare dalla data di ricevimento; senza pagamento si calcola fino alla data indicata sopra. Vanno bene anche righe separate da punto e virgola: <code>FT 12/2025; 10.000,00; 15/01/2025</code>.</p>
-<textarea id="fatture" name="fatture" spellcheck="false" placeholder="FT 101/2025	12.400,00	15/01/2025"></textarea>
 <ul class="err" id="errori" hidden></ul>
 <div class="bt">
 <button type="submit" class="btn go">Avvia il calcolo</button>
 <button type="button" class="btn gh" id="esempio">Prova con un esempio</button>
 </div>
 </form>
+
+<template id="t-slot">
+<div class="slot">
+<span class="sn"></span>
+<label>Importo<input type="text" inputmode="decimal" name="importo" placeholder="12.400,00" autocomplete="off"></label>
+<label><span class="ld">Scadenza</span><input type="date" name="data"></label>
+<label>Pagato il<input type="date" name="pagato" title="Lascia vuoto se non ancora pagato"></label>
+<label class="nf">N. fatture<input type="number" name="nf" value="1" min="1" max="9999"></label>
+<button type="button" class="rm" aria-label="Togli questa scadenza">×</button>
+</div>
+</template>
 
 <div class="motore" id="motore" hidden aria-live="polite">
 <div class="m-top"><span class="m-dot" aria-hidden="true"></span><b>Motore di calcolo</b><span class="m-pct" id="m-pct">0%</span></div>
@@ -82,7 +121,7 @@
 <h3 class="sh">Fattura per fattura</h3>
 <div class="tw">
 <table>
-<thead><tr><th>Fattura</th><th class="r">Capitale</th><th class="r">Scadenza</th><th class="r">Fino al</th><th>Ritardo</th><th class="r">Interessi</th><th class="r">Forfait</th></tr></thead>
+<thead><tr><th>Voce</th><th class="r">Capitale</th><th class="r">Scadenza</th><th class="r">Fino al</th><th>Ritardo</th><th class="r">Interessi</th><th class="r">Forfait</th></tr></thead>
 <tbody id="esito-righe"></tbody>
 </table>
 </div>
@@ -142,7 +181,7 @@
 <p class="legal">Avv. Paolo Previte, Ordine degli Avvocati di Crotone, P. IVA 03872180793, PEC paolo.previte@pec.it. Avv. Roberto Previte, patrocinante in Cassazione, Ordine degli Avvocati di Crotone, P. IVA 12350540154, PEC previte@legalmail.it. Due professionisti distinti, ciascuno responsabile dei propri incarichi. <a href="privacy" style="text-decoration:underline">Privacy e cookie</a> · <a href="privacy#accessibilita" style="text-decoration:underline">Accessibilità</a></p></div></footer>
 </div>
 
-<script src="assets/calcolatore.js?v=c2" defer></script>
+<script src="assets/calcolatore.js?v=c4" defer></script>
 <script src="assets/moduli.js?v=ms30nov" defer></script>
 </body>
 </html>
