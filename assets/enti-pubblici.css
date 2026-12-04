@@ -104,3 +104,4 @@ button{font:inherit;color:inherit}
 .fn{margin:0 0 18px;font-size:14px;line-height:1.5;color:#A3A5AB}
 .sf2 .btn{align-self:flex-start}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{animation:none!important;transition:none!important}}
+.faq{margin-top:48px;border-top:2px solid var(--fr)}.faq details{border-bottom:1px solid var(--ln)}.faq summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:1fr 32px;gap:20px;padding:24px 0;font-size:clamp(20px,2.2vw,30px);font-weight:700;letter-spacing:-.02em;line-height:1.15}.faq summary::-webkit-details-marker{display:none}.faq summary::after{content:"+";color:var(--acc);text-align:right}.faq details[open] summary::after{content:"\2212"}.faq details p{margin:0 0 26px;max-width:70ch;color:var(--mu);font-size:18px;line-height:1.55}.terr{margin:18px 0 0;max-width:620px;font-size:17px;line-height:1.45;color:var(--tx)}
