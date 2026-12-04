@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Calcolatore interessi di mora su fatture verso PA e ASL - Avv. Previte</title>
+<meta name="description" content="Calcola gli interessi di mora del d.lgs. 231/2002 su una o più fatture verso pubbliche amministrazioni, aziende sanitarie e imprese, semestre per semestre, con i 40 euro per fattura.">
+<link rel="canonical" href="https://previtelegal.it/calcolatore-interessi-mora">
+<meta property="og:title" content="Calcolatore interessi di mora su fatture verso PA e ASL - Avv. Previte"><meta property="og:description" content="Calcola gli interessi di mora del d.lgs. 231/2002 su una o più fatture verso pubbliche amministrazioni, aziende sanitarie e imprese, semestre per semestre, con i 40 euro per fattura."><meta property="og:type" content="website"><meta property="og:url" content="https://previtelegal.it/calcolatore-interessi-mora"><meta property="og:locale" content="it_IT">
+<meta name="theme-color" content="#25272C">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="assets/fonts/schibsted-grotesk-800.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/fonts.css?v=ms30nov">
+<link rel="stylesheet" href="assets/factoring.css?v=ms30nov">
+<link rel="stylesheet" href="assets/calcolatore.css?v=c1">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebApplication","name":"Calcolatore degli interessi di mora","url":"https://previtelegal.it/calcolatore-interessi-mora","applicationCategory":"FinanceApplication","operatingSystem":"Web","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"},"provider":{"@id":"https://previtelegal.it/#studio"},"description":"Calcola gli interessi di mora del d.lgs. 231/2002 su una o più fatture verso pubbliche amministrazioni, aziende sanitarie e imprese, semestre per semestre, con i 40 euro per fattura."},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://previtelegal.it/"},{"@type":"ListItem","position":2,"name":"Factoring e grandi debitori","item":"https://previtelegal.it/factoring"},{"@type":"ListItem","position":3,"name":"Calcolatore interessi di mora","item":"https://previtelegal.it/calcolatore-interessi-mora"}]}]}</script>
+</head>
+<body>
+<div class="site"><a class="skip" href="#contenuto">Vai al contenuto</a>
+<header class="top"><a class="logo" href="./" aria-label="previte, torna alla home">previte<i aria-hidden="true"></i></a><nav class="nav" aria-label="Principale"><a href="./#servizi">Tutti i servizi</a><a href="./#sapevi">Lo sapevi?</a><a class="ur" href="prima-lettura">Prima lettura</a><a class="cta" href="#scrivici">Scrivici</a></nav></header>
+<main id="contenuto">
+<section class="hero">
+<div>
+<p class="grp"><i aria-hidden="true"></i>Crediti</p>
+<h1 class="h1 up">Calcolatore interessi di mora</h1>
+<p class="lead">Interessi per ritardato pagamento sulle fatture verso pubbliche amministrazioni, aziende sanitarie e imprese, calcolati semestre per semestre con il tasso di legge. Anche su centinaia di fatture insieme.</p>
+</div>
+</section>
+
+<section>
+<div class="in" style="padding-top:24px">
+<form class="calc" id="calc" novalidate>
+<div class="opz">
+<label>Chi è il debitore
+<select name="tipo">
+<option value="ssn">Azienda sanitaria o ospedaliera (60 giorni)</option>
+<option value="pa">Altra pubblica amministrazione (30 giorni)</option>
+<option value="imp">Impresa (30 giorni salvo patto diverso)</option>
+</select>
+</label>
+<label>Giorni per pagare<input type="number" name="termine" value="60" min="0" max="365"></label>
+<label>Calcola fino al<input type="date" name="aldata"></label>
+<label class="ck"><input type="checkbox" name="forfait" checked>Aggiungi 40 € per ogni fattura</label>
+</div>
+<label for="fatture">Le fatture, una per riga</label>
+<p class="hint">Incolla da Excel le colonne <code>numero · importo · data di ricevimento</code>, e se le hai <code>data di scadenza · data di pagamento</code>. Senza scadenza si contano i giorni per pagare dalla data di ricevimento; senza pagamento si calcola fino alla data indicata sopra. Vanno bene anche righe separate da punto e virgola: <code>FT 12/2025; 10.000,00; 15/01/2025</code>.</p>
+<textarea id="fatture" name="fatture" spellcheck="false" placeholder="FT 101/2025	12.400,00	15/01/2025"></textarea>
+<ul class="err" id="errori" hidden></ul>
+<div class="bt">
+<button type="submit" class="btn">Calcola</button>
+<button type="button" class="btn gh" id="esempio">Prova con un esempio</button>
+</div>
+</form>
+
+<div class="esito" id="esito" hidden>
+<h2 class="h2b up" style="margin-top:0">Il risultato</h2>
+<div class="tot" style="margin-top:28px">
+<div><span>Fatture</span><b id="t-n">0</b></div>
+<div><span>Capitale</span><b id="t-capitale">0</b></div>
+<div><span>Interessi di mora</span><b id="t-interessi">0</b></div>
+<div><span>Importi forfettari</span><b id="t-forfait">0</b></div>
+<div><span>Da chiedere oltre al capitale</span><b id="t-totale">0</b></div>
+</div>
+<div class="tw">
+<table>
+<thead><tr><th>Fattura</th><th class="r">Capitale</th><th class="r">Scadenza</th><th class="r">Fino al</th><th class="r">Giorni di ritardo</th><th class="r">Interessi</th><th class="r">Forfait</th></tr></thead>
+<tbody id="esito-righe"></tbody>
+</table>
+</div>
+<p class="nota" id="nota-oltre" hidden>Una parte del calcolo cade in un semestre per cui il tasso non è ancora stato pubblicato: per quel periodo è usato l'ultimo tasso noto.</p>
+<div class="azioni">
+<button type="button" class="btn gh" id="scarica">Scarica il prospetto (CSV)</button>
+<a class="btn" href="prima-lettura">Fai verificare il calcolo allo studio</a>
+</div>
+<p class="nota">Calcolo indicativo degli interessi legali di mora del d.lgs. 231/2002, al tasso di riferimento della Banca centrale europea maggiorato di 8 punti, senza interessi sugli interessi. Non tiene conto di tassi pattuiti, contestazioni, sospensioni, note di credito o pagamenti parziali, né delle regole speciali dei prodotti agricoli e alimentari. Per un credito da far valere serve la verifica dei documenti.</p>
+</div>
+</div>
+</section>
+
+<section class="band">
+<div class="in">
+<h2 class="h up">Come si calcola</h2>
+<div class="ex">
+<div>
+<h3>Da quando</h3>
+<p>Dal giorno dopo la scadenza, senza bisogno di mettere in mora il debitore. Le aziende sanitarie hanno 60 giorni per pagare, le altre pubbliche amministrazioni 30. Tra imprese il termine è di 30 giorni, salvo un accordo diverso nei limiti di legge.</p>
+</div>
+<div>
+<h3>Con quale tasso</h3>
+<p>Il tasso di riferimento della Banca centrale europea in vigore il 1° gennaio o il 1° luglio, più 8 punti. Cambia ogni semestre, quindi un ritardo lungo si calcola a tratti, ciascuno con il suo tasso.</p>
+</div>
+<div>
+<h3>Cosa si aggiunge</h3>
+<p>Per ogni fattura pagata in ritardo spettano 40 euro a titolo di costi di recupero, oltre al maggior danno che si riesce a provare. Gli interessi spettano anche a chi ha acquistato il credito, come una società di factoring.</p>
+</div>
+</div>
+<h2 class="h2b up">I tassi</h2>
+<div class="tw tassi">
+<table>
+<thead><tr><th>Semestre</th><th class="r">Tasso BCE</th><th class="r">Tasso di mora</th></tr></thead>
+<tbody id="tassi-righe"></tbody>
+</table>
+</div>
+<p class="note">Fonte: comunicati del Ministero dell'Economia e delle Finanze pubblicati in Gazzetta Ufficiale. Per i contratti conclusi dal 1° gennaio 2013.</p>
+</div>
+</section>
+
+<section id="inizia">
+<div class="in">
+<div class="cta2">
+<h2 class="up">Un portafoglio da recuperare?</h2>
+<div>
+<p>Lo studio segue factoring, cessionari e fornitori nel recupero dei crediti verso aziende sanitarie e pubbliche amministrazioni, dalla verifica delle fatture al decreto ingiuntivo e all'esecuzione.</p>
+<a class="btn" href="factoring">Factoring e grandi debitori</a>
+</div>
+</div>
+</div>
+</section>
+</main>
+<footer class="ink" id="scrivici"><div class="in" style="padding-bottom:48px"><h2 class="h up">Scrivici</h2><p style="margin:20px 0 0;font-size:20px;color:#C6C7CB">Per richieste, informazioni e appuntamenti.</p>
+<div class="ct"><div class="pp2"><div class="pc2"><b>Avv. Roberto Previte</b><span>Corso Mazzini 93, 88900 Crotone</span><a href="mailto:roberto@previtelegal.it">roberto@previtelegal.it</a><a href="tel:+39096224565">0962 24565</a></div><div class="pc2"><b>Avv. Paolo Previte</b><span>Via Papa Giovanni XXIII 79, 25015 Desenzano del Garda</span><a href="mailto:paolo@previtelegal.it">paolo@previtelegal.it</a><a href="tel:+393271272644">+39 327 127 2644</a></div></div>
+<form class="sf2" action="mailto:paolo@previtelegal.it?subject=Richiesta%20dal%20sito" method="post" enctype="text/plain"><label class="hp" aria-hidden="true">Lascia vuoto<input type="text" name="hp" tabindex="-1" autocomplete="off"></label><label>Nome e cognome<input type="text" name="Nome" autocomplete="name" required></label><label>Società, se c’è<input type="text" name="Societa" autocomplete="organization"></label><label>Email o telefono<input type="text" name="Recapito" required></label><label>Di che cosa si tratta<select name="Argomento"><option>Compliance (231, antiriciclaggio)</option><option>Società e contratti</option><option>Crediti</option><option>Sanità</option><option>Enti pubblici</option><option>Altro</option></select></label><label>Messaggio<textarea name="Messaggio" rows="4" required></textarea></label><label class="ck2"><input type="checkbox" name="Privacy" value="informativa letta" required><span>Ho letto l’<a href="privacy">informativa sulla privacy</a>.</span></label><p class="fn">Il messaggio viene recapitato allo studio. Per l’esame di un atto o di una lettera c’è la pagina <a href="prima-lettura">Prima lettura</a>.</p><p class="fst" role="status" aria-live="polite"></p><button type="submit" class="btn">Invia</button></form></div>
+<p class="legal">Avv. Paolo Previte, Ordine degli Avvocati di Crotone, P. IVA 03872180793, PEC paolo.previte@pec.it. Avv. Roberto Previte, patrocinante in Cassazione, Ordine degli Avvocati di Crotone, P. IVA 12350540154, PEC previte@legalmail.it. Due professionisti distinti, ciascuno responsabile dei propri incarichi. <a href="privacy" style="text-decoration:underline">Privacy e cookie</a> · <a href="privacy#accessibilita" style="text-decoration:underline">Accessibilità</a></p></div></footer>
+</div>
+
+<script src="assets/calcolatore.js?v=c1" defer></script>
+<script src="assets/moduli.js?v=ms30nov" defer></script>
+</body>
+</html>

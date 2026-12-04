@@ -1,0 +1,29 @@
+.calc{display:grid;grid-template-columns:minmax(0,1fr);gap:22px;margin-top:40px;padding:32px;border:2px solid var(--fr);background:var(--bg2)}
+.calc .opz{display:flex;flex-wrap:wrap;gap:18px 28px;align-items:flex-end}
+.calc label{display:flex;flex-direction:column;gap:8px;font-size:15px;font-weight:600}
+.calc select,.calc input[type=number],.calc input[type=date],.calc textarea{padding:12px 14px;background:var(--bg);border:1px solid var(--fr);color:var(--tx);font:inherit;font-size:16px;font-weight:400}
+.calc select{appearance:auto}
+.calc input[type=number]{width:110px}
+.calc textarea{min-height:190px;resize:vertical;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:15px;line-height:1.5}
+.calc .ck{flex-direction:row;align-items:center;gap:10px;font-weight:400}
+.calc .ck input{width:20px;height:20px;margin:0}
+.calc .hint{margin:0;font-size:14px;line-height:1.55;color:var(--mu);max-width:860px}
+.calc .hint code{font-family:ui-monospace,Menlo,Consolas,monospace;color:var(--tx)}
+.calc .bt{display:flex;flex-wrap:wrap;gap:12px}
+.calc .err{margin:0;padding:14px 18px 14px 34px;border:1px solid #FF7A6E;color:#FF7A6E;font-size:14px;line-height:1.5}
+.esito{margin-top:48px}
+.tot{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));border:2px solid var(--fr)}
+.tot div{padding:20px 22px;border-right:1px solid var(--ln);background:var(--bg2)}
+.tot div:last-child{border-right:0;background:var(--acc);color:var(--inv)}
+.tot span{display:block;font-size:14px;color:var(--mu)}
+.tot div:last-child span{color:var(--inv)}
+.tot b{display:block;margin-top:8px;font-size:clamp(22px,2.4vw,32px);font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tw{overflow-x:auto;margin-top:28px}
+.tw table{border-collapse:collapse;width:100%;font-size:15px}
+.tw th,.tw td{padding:10px 12px;border-bottom:1px solid var(--ln);text-align:left;white-space:nowrap}
+.tw th{font-size:13px;font-weight:700;color:var(--mu)}
+.tw .r{text-align:right;font-variant-numeric:tabular-nums}
+.esito .azioni{display:flex;flex-wrap:wrap;gap:12px;margin-top:28px;align-items:center}
+.esito .nota{margin:18px 0 0;font-size:14px;line-height:1.55;color:var(--mu);max-width:860px}
+.tassi{max-width:520px}
+@media (max-width:900px){.calc{padding:22px 18px}.tot div{border-right:0;border-bottom:1px solid var(--ln)}}
