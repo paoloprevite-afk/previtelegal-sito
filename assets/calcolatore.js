@@ -471,6 +471,23 @@
     contatore($('t-totale'), tot.interessi + tot.forfait, 1200, euro);
   }
 
+  var ultimoTot = null;
+  var ver = $('verifica');
+  if (ver) ver.addEventListener('click', function () {
+    var f = document.querySelector('form.sf2');
+    if (!f || !ultimoTot) return;
+    var arg = f.querySelector('select[name=Argomento]');
+    if (arg) Array.prototype.forEach.call(arg.options, function (o) { if (o.text === 'Crediti') arg.value = o.value; });
+    var msg = f.querySelector('textarea[name=Messaggio]');
+    if (msg && !msg.value.trim()) {
+      var t = ultimoTot;
+      msg.value = 'Vorrei far verificare il calcolo degli interessi di mora fatto sul sito: ' + t.fatture + (t.fatture === 1 ? ' fattura' : ' fatture') +
+        ' per ' + euro(t.capitale) + ' di capitale, interessi ' + euro(t.interessi) + (t.forfait ? ' e risarcimento forfettario ' + euro(t.forfait) : '') +
+        ', totale ' + euro(t.interessi + t.forfait) + '.';
+    }
+    setTimeout(function () { var n = f.querySelector('input[name=Nome]'); if (n) n.focus({ preventScroll: true }); }, 600);
+  });
+
   function calcola(ev) {
     if (ev) ev.preventDefault();
     var r = leggi();
@@ -495,7 +512,7 @@
     btn.disabled = true;
     motore(r, tot).then(function (ok) {
       btn.disabled = false;
-      if (ok) mostra(r, tot);
+      if (ok) { ultimoTot = tot; mostra(r, tot); }
     });
   }
 
