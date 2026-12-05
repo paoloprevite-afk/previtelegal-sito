@@ -572,48 +572,123 @@
     setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
   });
 
-  // Prospetto da allegare (pagina da stampare o salvare in PDF)
+  // Prospetto da allegare (A4 orizzontale, 3 sezioni: sintesi, dettaglio, criteri)
   var stp = $('stampa');
   if (stp) stp.addEventListener('click', function () {
     if (!righe.length) return;
     var w = window.open('', '_blank');
     if (!w) { alert('Il browser ha bloccato la finestra del prospetto: consenti i popup per questo sito e riprova.'); return; }
-    var t = totali(), h = [];
-    h.push('<!DOCTYPE html><html lang="it"><head><meta charset="utf-8"><title>Prospetto di calcolo degli interessi moratori</title><style>',
-      '@page{size:A4;margin:18mm 16mm}body{font:10.5pt/1.45 Georgia,"Times New Roman",serif;color:#111;margin:0 auto;max-width:180mm;padding:12mm 0}',
-      'h1{font-size:14pt;text-align:center;margin:0 0 2mm;text-transform:uppercase;letter-spacing:.04em}.sub{text-align:center;margin:0 0 8mm;font-size:10pt}',
-      'h2{font-size:11pt;margin:7mm 0 2mm;border-bottom:1px solid #111;padding-bottom:1mm}table{width:100%;border-collapse:collapse;font-size:9.5pt;margin:2mm 0}',
-      'th,td{border:1px solid #999;padding:1.2mm 1.6mm;text-align:right;white-space:nowrap}td.l,th.l{white-space:normal}th{background:#eee;font-weight:bold}td.l,th.l{text-align:left}tr.tot td{font-weight:bold;background:#f6f6f6}',
-      '.crit{font-size:9.5pt}.crit li{margin:0 0 1mm}.riep td{font-size:10.5pt}.fin td{font-size:11.5pt;font-weight:bold}.firma{margin-top:12mm;font-size:9pt;color:#444}',
-      '.no{margin:0 0 8mm;text-align:center}.no button{font:inherit;padding:2mm 6mm;cursor:pointer}@media print{.no{display:none}}tr{page-break-inside:avoid}</style></head><body>',
-      '<p class="no"><button onclick="window.print()">Stampa o salva in PDF</button></p>',
-      '<h1>Prospetto di calcolo degli interessi moratori</h1><p class="sub">ai sensi del d.lgs. 9 ottobre 2002, n. 231 - calcolo al ' + esc(it(data(form.aldata.value) || oggi())) + '</p>',
-      '<h2>Criteri di calcolo</h2><ul class="crit">',
-      '<li>Tasso: tasso di riferimento della Banca centrale europea in vigore il primo giorno di ciascun semestre, maggiorato di ' + num(MAGG) + ' punti percentuali (art. 5, d.lgs. 231/2002).</li>',
-      '<li>Decorrenza: dal giorno successivo alla scadenza del termine di pagamento, fino al pagamento o alla data del calcolo.</li>',
-      '<li>Formula: capitale x tasso annuo x giorni / 36.500, per ciascun periodo a tasso costante. Interesse semplice, senza capitalizzazione.</li>',
-      t.forfait ? '<li>Importo forfettario di 40 euro per ciascuna fattura pagata in ritardo, a titolo di risarcimento dei costi di recupero (art. 6, d.lgs. 231/2002).</li>' : '',
-      '</ul>');
+    var t = totali(), al = data(form.aldata.value) || oggi(), oggiT = oggi();
+    var hsh = 0, key = JSON.stringify(righe.map(function (x) { return [x.importo, x.scad, x.fine, x.nf]; })) + al;
+    for (var k = 0; k < key.length; k++) hsh = (hsh * 31 + key.charCodeAt(k)) >>> 0;
+    var rif = 'PV-' + iso(oggiT).replace(/-/g, '') + '-' + ('0000' + hsh.toString(16).toUpperCase()).slice(-5);
+    var F = function (f) { return new URL('assets/fonts/' + f, location.href).href; };
+    var pad = function (n) { return (n < 10 ? '0' : '') + n; };
+    var usati = {}, primo = Infinity, ultimo = 0;
+    righe.forEach(function (x) { x.parti.forEach(function (q) { usati[q.i] = 1; primo = Math.min(primo, q.dal); ultimo = Math.max(ultimo, q.al); }); });
+    var idx = Object.keys(usati).map(Number).sort(function (a, b) { return a - b; });
+    var tmin = Math.min.apply(null, idx.map(function (i) { return SEMESTRI[i][1] + MAGG; })), tmax = Math.max.apply(null, idx.map(function (i) { return SEMESTRI[i][1] + MAGG; }));
+    var oltre = righe.some(function (x) { return x.oltre; });
+    var css = [
+      "@font-face{font-family:'Outfit';font-weight:400;src:url(" + F('outfit-400.woff2') + ") format('woff2')}",
+      "@font-face{font-family:'SG';font-weight:400;src:url(" + F('schibsted-grotesk-400.woff2') + ") format('woff2')}",
+      "@font-face{font-family:'SG';font-weight:600;src:url(" + F('schibsted-grotesk-600.woff2') + ") format('woff2')}",
+      "@font-face{font-family:'SG';font-weight:700;src:url(" + F('schibsted-grotesk-700.woff2') + ") format('woff2')}",
+      "@font-face{font-family:'SG';font-weight:800;src:url(" + F('schibsted-grotesk-800.woff2') + ") format('woff2')}",
+      "@page{size:A4 landscape;margin:18mm 20mm 17mm;@bottom-left{content:'" + rif + "    -    previtelegal.it';font:600 6.6pt SG,Arial,sans-serif;color:#9A9DA5;letter-spacing:.12em}@bottom-right{content:'Pagina ' counter(page) ' di ' counter(pages);font:600 6.6pt SG,Arial,sans-serif;color:#9A9DA5;letter-spacing:.12em}}",
+      "*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}",
+      "html{background:#E7E5E0}body{margin:0;font:400 9pt/1.55 SG,Arial,sans-serif;color:#1F2126}",
+      ".pg{width:257mm;height:174mm;position:relative;break-after:page;overflow:hidden}.pg.flow{height:auto;overflow:visible}.pg:last-child{break-after:auto}",
+      "@media screen{.pg{width:297mm;height:210mm;padding:18mm 20mm 17mm;margin:10mm auto;background:#fff;box-shadow:0 8px 40px rgba(0,0,0,.10)}.pg.flow{min-height:210mm}}",
+      ".lab{font:700 6.5pt SG,Arial,sans-serif;letter-spacing:.18em;text-transform:uppercase;color:#9A9DA5}",
+      ".sec{display:flex;align-items:baseline;gap:3mm}.sec b{font:700 6.5pt SG,Arial,sans-serif;letter-spacing:.18em;color:#E5352B}",
+      ".lg{font-family:Outfit,Arial,sans-serif;font-size:17pt;letter-spacing:-.3px;line-height:1;display:inline-flex;align-items:baseline;gap:1px}.lg i{display:inline-block;width:3.2px;height:3.2px;background:#E5352B}",
+      ".band{height:1.4mm;background:#1F2126}",
+      ".hd{display:flex;justify-content:space-between;align-items:center;padding:4.5mm 0 0}.hd .r{display:flex;gap:10mm}.hd .r div{display:flex;flex-direction:column;gap:.8mm;text-align:right}.hd .r b{font:600 8pt SG,Arial,sans-serif;letter-spacing:.01em}",
+      ".s1{position:absolute;left:0;right:0;top:34mm;bottom:12mm;display:grid;grid-template-columns:7fr 1fr 4fr}",
+      ".s1 .a{display:flex;flex-direction:column;justify-content:space-between}",
+      ".s1 h1{font-family:Outfit,Arial,sans-serif;font-weight:400;font-size:31pt;line-height:1.04;letter-spacing:-.03em;margin:5mm 0 0;max-width:150mm}",
+      ".s1 .st{margin:4.5mm 0 0;font-size:9.5pt;color:#5A5D66}",
+      ".tot .lab{display:block;margin-bottom:2.5mm}.big{font:800 58pt/.9 SG,Arial,sans-serif;letter-spacing:-.045em;white-space:nowrap}.big span{color:#E5352B}.big small{font:400 24pt Outfit,Arial,sans-serif;color:#9A9DA5;margin-left:3mm;letter-spacing:0}",
+      ".s1 .c{grid-column:3;border-top:1.4px solid #1F2126;align-self:end}",
+      ".kv{display:flex;justify-content:space-between;align-items:baseline;padding:2.8mm 0;border-bottom:1px solid #E3E3E6}.kv span{font-size:8.6pt;color:#5A5D66}.kv b{font:600 10pt SG,Arial,sans-serif;white-space:nowrap}",
+      ".kv.em b{font-weight:800}",
+      ".nx{position:absolute;left:0;bottom:0;font-size:7.6pt;color:#9A9DA5}",
+      ".ph{display:flex;justify-content:space-between;align-items:baseline;padding-bottom:3.5mm;border-bottom:1.4px solid #1F2126}.ph h2{font:400 17pt Outfit,Arial,sans-serif;letter-spacing:-.02em;margin:1.5mm 0 0}",
+      ".cr{margin-top:9mm;break-inside:avoid}",
+      ".ch{display:grid;grid-template-columns:14mm 1fr auto;align-items:baseline;margin-bottom:4mm}.ch .ix{font:400 18pt Outfit,Arial,sans-serif;color:#E5352B;line-height:1}.ch h3{font:700 11.5pt SG,Arial,sans-serif;margin:0;letter-spacing:-.01em}",
+      ".fx{display:flex;gap:9mm}.fx div{display:flex;flex-direction:column;gap:.6mm;text-align:right}.fx b{font:600 9pt SG,Arial,sans-serif;white-space:nowrap}",
+      ".bar{display:flex;height:2.2mm;gap:.8mm;margin:0 0 1.6mm 14mm}.bl{display:flex;margin:0 0 5mm 14mm;gap:.8mm}.bl div{font:600 6.4pt SG,Arial,sans-serif;color:#9A9DA5;letter-spacing:.06em;white-space:nowrap;overflow:hidden}",
+      "table{width:calc(100% - 14mm);margin-left:14mm;border-collapse:collapse}",
+      "th{font:700 6.3pt SG,Arial,sans-serif;letter-spacing:.16em;text-transform:uppercase;color:#9A9DA5;text-align:right;padding:0 2.5mm 2.2mm;border-bottom:1px solid #1F2126;white-space:nowrap}",
+      "td{padding:2.3mm 2.5mm;text-align:right;border-bottom:1px solid #EBEBED;white-space:nowrap;font-size:8.8pt}th:first-child,td:first-child{padding-left:0}th:last-child,td:last-child{padding-right:0}",
+      ".l{text-align:left}.fm{color:#9A9DA5;font-size:7.8pt}td.v{font-weight:700}.sw{display:inline-block;width:1.8mm;height:1.8mm;margin-right:2.5mm;vertical-align:.2mm}",
+      "tr.tt2 td{border-bottom:0;border-top:1.4px solid #1F2126;font-weight:800;padding-top:2.8mm}tr.ff td{border-bottom:0;color:#5A5D66;padding-top:1mm}",
+      ".s3{display:grid;grid-template-columns:7fr 1fr 4fr;margin-top:9mm}",
+      ".cl{counter-reset:c}.ci{display:grid;grid-template-columns:14mm 1fr;padding:0 0 5.5mm}.ci .n{font:400 18pt Outfit,Arial,sans-serif;color:#E5352B;line-height:1}.ci h4{font:700 9.5pt SG,Arial,sans-serif;margin:0 0 1.2mm}.ci p{margin:0;color:#3A3C42;font-size:8.8pt;max-width:135mm}",
+      ".rt{grid-column:3}.rt table{width:100%;margin:2.5mm 0 0}",
+      ".disc{position:absolute;left:0;right:0;bottom:0;display:grid;grid-template-columns:14mm 1fr;padding-top:4.5mm;border-top:1px solid #E3E3E6}.disc .m{width:5mm;height:1.4mm;background:#E5352B;margin-top:1.6mm}",
+      ".disc p{margin:0;font-size:7.6pt;line-height:1.6;color:#5A5D66;max-width:220mm}.disc p b{color:#1F2126;letter-spacing:.14em;font-size:6.5pt;text-transform:uppercase;margin-right:2mm}",
+      ".no{position:fixed;right:8mm;top:8mm;z-index:9}.no button{font:700 9pt SG,Arial,sans-serif;padding:3mm 6mm;cursor:pointer;background:#1F2126;color:#fff;border:0;letter-spacing:.03em}",
+      "@media print{.no{display:none}html{background:#fff}}"
+    ].join('');
+    var SH = ['#1F2126', '#5A5D66', '#9A9DA5', '#C9CACE'];
+    var hd = function (n, s) { return '<div class="band"></div><div class="hd"><div class="lg">previte<i></i></div><div class="r"><div><span class="lab">Prospetto</span><b>' + rif + '</b></div><div><span class="lab">Calcolo al</span><b>' + it(al) + '</b></div><div><span class="lab">Sezione</span><b>' + n + ' ' + s + '</b></div></div></div>'; };
+    var ip = String(fmt(t.interessi + t.forfait)).split(',');
+    var h = [];
+    h.push('<!DOCTYPE html><html lang="it"><head><meta charset="utf-8"><title>Prospetto interessi moratori ' + rif + '</title><style>' + css + '</style></head><body>',
+      '<div class="no"><button onclick="window.print()">Stampa o salva in PDF</button></div>');
+    // 01 Sintesi
+    h.push('<section class="pg">' + hd('01', 'Sintesi'),
+      '<div class="s1"><div class="a"><div><div class="sec"><b>01</b><span class="lab">Prospetto di calcolo</span></div>',
+      '<h1>Interessi moratori sulle transazioni commerciali</h1>',
+      '<p class="st">D.lgs. 9 ottobre 2002, n. 231 - interessi al ' + it(al) + ' - tasso BCE + ' + fmt(MAGG, 0) + ' punti</p></div>',
+      '<div class="tot"><span class="lab">Totale dovuto oltre al capitale</span><div class="big">' + ip[0] + '<span>,</span>' + ip[1] + '<small>euro</small></div></div></div>',
+      '<div></div><div class="c">',
+      '<div class="kv"><span>Capitale</span><b>' + esc(euro(t.capitale)) + '</b></div>',
+      '<div class="kv"><span>Interessi moratori</span><b>' + esc(euro(t.interessi)) + '</b></div>',
+      '<div class="kv"><span>Importi forfettari art. 6</span><b>' + esc(euro(t.forfait)) + '</b></div>',
+      '<div class="kv"><span>' + (t.fatture === 1 ? 'Fattura' : 'Fatture') + '</span><b>' + t.fatture + '</b></div>',
+      '<div class="kv"><span>Periodo di ritardo</span><b>' + it(primo) + ' - ' + it(ultimo) + '</b></div>',
+      '<div class="kv"><span>Tasso applicato</span><b>' + (tmin === tmax ? esc(pct(tmin)) : esc(pct(tmin)) + ' - ' + esc(pct(tmax))) + '</b></div>',
+      '<div class="kv em"><span>Totale oltre al capitale</span><b>' + esc(euro(t.interessi + t.forfait)) + '</b></div>',
+      '</div></div><div class="nx">Dettaglio periodo per periodo nella sezione 02. Criteri di calcolo e avvertenza nella sezione 03.</div></section>');
+    // 02 Dettaglio
+    h.push('<section class="pg flow">' + hd('02', 'Dettaglio'), '<div style="height:9mm"></div><div class="ph"><div><div class="sec"><b>02</b><span class="lab">Dettaglio</span></div><h2>Calcolo periodo per periodo</h2></div><span class="lab">Importi in euro</span></div>');
     righe.forEach(function (x, n) {
-      h.push('<h2>' + (n + 1) + '. ' + esc(x.voce) + (x.nf > 1 ? ' (' + x.nf + ' fatture)' : '') + '</h2>',
-        '<p>Capitale ' + esc(euro(x.importo)) + ' - scadenza ' + esc(it(x.scad)) + ' - ' + (x.pagata ? 'pagata il ' : 'calcolo al ') + esc(it(x.fine)) + '</p>',
-        '<table><thead><tr><th class="l">Periodo dal</th><th class="l">al</th><th>Giorni</th><th>Tasso BCE</th><th>Maggioraz.</th><th>Tasso applicato</th><th>Calcolo</th><th>Interessi</th></tr></thead><tbody>');
-      x.parti.forEach(function (q) {
-        var b = SEMESTRI[q.i][1];
-        h.push('<tr><td class="l">' + it(q.dal) + '</td><td class="l">' + it(q.al) + '</td><td>' + q.giorni + '</td><td>' + esc(pct(b)) + '</td><td>' + esc(pct(MAGG)) + '</td><td>' + esc(pct(b + MAGG)) +
-          (q.oltre ? '*' : '') + '</td><td>' + esc(fmt(x.importo)) + ' x ' + esc(fmt(b + MAGG)) + ' x ' + q.giorni + ' / 36.500</td><td>' + esc(euro(q.valore)) + '</td></tr>');
+      h.push('<div class="cr"><div class="ch"><span class="ix">' + pad(n + 1) + '</span><h3>' + esc(x.voce) + (x.nf > 1 ? ' - ' + x.nf + ' fatture' : '') + '</h3>',
+        '<div class="fx"><div><span class="lab">Capitale</span><b>' + esc(euro(x.importo)) + '</b></div><div><span class="lab">Scadenza</span><b>' + it(x.scad) + '</b></div><div><span class="lab">' + (x.pagata ? 'Pagata il' : 'Calcolo al') + '</span><b>' + it(x.fine) + '</b></div><div><span class="lab">Ritardo</span><b>' + fmt(x.giorni, 0) + ' giorni</b></div></div></div>');
+      var bar = [], bl = [];
+      x.parti.forEach(function (q, j) {
+        bar.push('<div style="flex:' + q.giorni + ';background:' + SH[j % SH.length] + '"></div>');
+        bl.push('<div style="flex:' + q.giorni + '">' + (q.giorni / x.giorni > .1 ? esc(semNome(q.i)) : '') + '</div>');
       });
-      h.push('<tr class="tot"><td class="l" colspan="2">Totale interessi</td><td>' + x.giorni + '</td><td colspan="4"></td><td>' + esc(euro(x.interessi)) + '</td></tr>');
-      if (x.forfait) h.push('<tr class="tot"><td class="l" colspan="7">Importo forfettario art. 6 (40 € x ' + x.nf + ')</td><td>' + esc(euro(x.forfait)) + '</td></tr>');
-      h.push('</tbody></table>');
+      h.push('<div class="bar">' + bar.join('') + '</div><div class="bl">' + bl.join('') + '</div>');
+      h.push('<table><thead><tr><th class="l">Semestre</th><th class="l">Dal</th><th class="l">Al</th><th>Giorni</th><th>Tasso BCE</th><th>Maggiorazione</th><th>Tasso applicato</th><th>Calcolo</th><th>Interessi</th></tr></thead><tbody>');
+      x.parti.forEach(function (q, j) {
+        var b = SEMESTRI[q.i][1];
+        h.push('<tr><td class="l"><span class="sw" style="background:' + SH[j % SH.length] + '"></span>' + esc(semNome(q.i)) + (q.oltre ? ' *' : '') + '</td><td class="l">' + it(q.dal) + '</td><td class="l">' + it(q.al) + '</td><td>' + q.giorni + '</td><td>' + esc(pct(b)) + '</td><td>' + esc(pct(MAGG)) + '</td><td>' + esc(pct(b + MAGG)) +
+          '</td><td class="fm">' + esc(fmt(x.importo)) + ' x ' + esc(fmt(b + MAGG)) + '% x ' + q.giorni + ' / 36.500</td><td class="v">' + esc(fmt(q.valore)) + '</td></tr>');
+      });
+      h.push('<tr class="tt2"><td class="l" colspan="3">Totale interessi</td><td>' + x.giorni + '</td><td colspan="4"></td><td>' + esc(fmt(x.interessi)) + '</td></tr>');
+      if (x.forfait) h.push('<tr class="ff"><td class="l" colspan="8">Importo forfettario art. 6 (40 euro x ' + x.nf + ')</td><td>' + esc(fmt(x.forfait)) + '</td></tr>');
+      h.push('</tbody></table></div>');
     });
-    h.push('<h2>Riepilogo</h2><table class="riep"><tbody>',
-      '<tr><td class="l">Capitale complessivo (' + t.fatture + (t.fatture === 1 ? ' fattura' : ' fatture') + ')</td><td>' + esc(euro(t.capitale)) + '</td></tr>',
-      '<tr><td class="l">Interessi moratori</td><td>' + esc(euro(t.interessi)) + '</td></tr>',
-      t.forfait ? '<tr><td class="l">Importi forfettari art. 6</td><td>' + esc(euro(t.forfait)) + '</td></tr>' : '',
-      '<tr class="fin"><td class="l">Totale dovuto oltre al capitale</td><td>' + esc(euro(t.interessi + t.forfait)) + '</td></tr></tbody></table>',
-      righe.some(function (x) { return x.oltre; }) ? '<p class="crit">* Semestre per cui il tasso non è ancora pubblicato: applicato l\'ultimo tasso noto.</p>' : '',
-      '<p class="firma">Prospetto generato con il calcolatore di previtelegal.it il ' + esc(it(oggi())) + '. Tassi BCE: comunicati del Ministero dell\'economia e delle finanze pubblicati in Gazzetta Ufficiale.</p>',
+    h.push('</section>');
+    // 03 Criteri e avvertenza
+    var crit = [
+      ['Tasso', 'Tasso di riferimento della Banca centrale europea in vigore il primo giorno di ciascun semestre, maggiorato di ' + fmt(MAGG, 0) + ' punti percentuali (art. 5, d.lgs. 231/2002).'],
+      ['Decorrenza', 'Gli interessi decorrono dal giorno successivo alla scadenza del termine di pagamento e corrono fino al pagamento o, se non c\'è stato, fino alla data del calcolo.'],
+      ['Formula', 'Per ogni periodo a tasso costante: capitale x tasso annuo x giorni / 36.500. Interesse semplice, senza capitalizzazione degli interessi maturati.'],
+      ['Importo forfettario', t.forfait ? '40 euro per ciascuna fattura pagata in ritardo, a titolo di risarcimento dei costi di recupero (art. 6, d.lgs. 231/2002).' : 'L\'importo forfettario di 40 euro per fattura previsto dall\'art. 6 non è incluso in questo calcolo.']
+    ];
+    h.push('<section class="pg">' + hd('03', 'Criteri'), '<div style="height:9mm"></div><div class="ph"><div><div class="sec"><b>03</b><span class="lab">Criteri</span></div><h2>Criteri di calcolo e tassi applicati</h2></div><span class="lab"></span></div>',
+      '<div class="s3"><div class="cl">');
+    crit.forEach(function (c, i) { h.push('<div class="ci"><span class="n">' + pad(i + 1) + '</span><div><h4>' + c[0] + '</h4><p>' + esc(c[1]) + '</p></div></div>'); });
+    h.push('</div><div></div><div class="rt"><span class="lab">Tassi dei semestri considerati</span><table><thead><tr><th class="l">Semestre</th><th>BCE</th><th>Applicato</th></tr></thead><tbody>');
+    idx.forEach(function (i) { h.push('<tr><td class="l">' + esc(semNome(i)) + '</td><td>' + esc(pct(SEMESTRI[i][1])) + '</td><td class="v">' + esc(pct(SEMESTRI[i][1] + MAGG)) + '</td></tr>'); });
+    h.push('</tbody></table><p class="fm" style="margin:3mm 0 0;line-height:1.5">Fonte: tasso di riferimento BCE pubblicato ogni semestre dal Ministero dell\'economia e delle finanze in Gazzetta Ufficiale.' + (oltre ? ' * Semestre con tasso non ancora pubblicato: applicato l\'ultimo tasso noto.' : '') + '</p></div></div>',
+      '<div class="disc"><div class="m"></div><p><b>Avvertenza</b>Prospetto generato in automatico dal calcolatore di previtelegal.it sulla base dei soli dati inseriti da chi lo ha usato. Ha valore indicativo: non è una perizia né un conteggio asseverato e non costituisce di per sé prova del credito o della sua misura. Non tiene conto di tassi pattuiti, termini diversi, contestazioni, sospensioni, pagamenti parziali o note di credito, che vanno verificati sui documenti. Lo studio non risponde dell\'esattezza dei dati inseriti né dell\'uso che si fa del prospetto. Generato il ' + it(oggiT) + '.</p></div></section>',
       '</body></html>');
     w.document.open(); w.document.write(h.join('')); w.document.close();
   });
