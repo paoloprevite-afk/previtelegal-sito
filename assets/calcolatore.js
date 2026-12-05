@@ -64,14 +64,14 @@
       var lo = Math.max(a, start), hi = Math.min(b, pag);
       if (hi >= lo) {
         var g = Math.round((hi - lo) / DAY) + 1, t = SEMESTRI[i][1] + MAGG, v = capitale * t * g / 36500;
-        tot += v; giorni += g; parti.push({ i: i, giorni: g, valore: v });
+        tot += v; giorni += g; parti.push({ i: i, giorni: g, valore: v, dal: lo, al: hi });
       }
     }
     if (pag > utc(ULTIMO)) {
       var lo2 = Math.max(utc(ULTIMO) + DAY, start), g2 = Math.round((pag - lo2) / DAY) + 1;
       if (g2 > 0) {
         var v2 = capitale * (SEMESTRI[SEMESTRI.length - 1][1] + MAGG) * g2 / 36500;
-        tot += v2; giorni += g2; oltre = true; parti.push({ i: SEMESTRI.length - 1, giorni: g2, valore: v2 });
+        tot += v2; giorni += g2; oltre = true; parti.push({ i: SEMESTRI.length - 1, giorni: g2, valore: v2, dal: lo2, al: pag, oltre: true });
       }
     }
     return { tot: tot, giorni: giorni, oltre: oltre, parti: parti };
@@ -538,16 +538,84 @@
     nuovoSlot({ importo: '4.780,00', data: '2026-03-13', nf: 1 });
     calcola();
   });
+  function num(v) { return v.toFixed(2).replace('.', ','); }
+  function esc(v) { return String(v).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+
+  function totali() {
+    var t = { capitale: 0, interessi: 0, forfait: 0, fatture: 0 };
+    righe.forEach(function (x) { t.capitale += x.importo; t.interessi += x.interessi; t.forfait += x.forfait; t.fatture += x.nf; });
+    return t;
+  }
+
+  // Prospetto dettagliato in Excel (CSV): una riga per ogni periodo di tasso
   $('scarica').addEventListener('click', function () {
-    var rows = [['Voce', 'Capitale', 'Fatture', 'Scadenza', 'Fine calcolo', 'Giorni di ritardo', 'Interessi', 'Importi forfettari']];
+    if (!righe.length) return;
+    var rows = [['Prospetto di calcolo degli interessi moratori (d.lgs. 231/2002)'], ['Calcolo eseguito il', it(oggi())], [],
+      ['Voce', 'Fatture', 'Capitale', 'Scadenza', 'Periodo dal', 'Periodo al', 'Giorni', 'Tasso BCE', 'Maggiorazione', 'Tasso applicato', 'Interessi del periodo']];
     righe.forEach(function (x) {
-      rows.push([x.voce, x.importo.toFixed(2).replace('.', ','), x.nf, it(x.scad), it(x.fine), x.giorni, x.interessi.toFixed(2).replace('.', ','), x.forfait.toFixed(2).replace('.', ',')]);
+      x.parti.forEach(function (q) {
+        var b = SEMESTRI[q.i][1];
+        rows.push([x.voce, x.nf, num(x.importo), it(x.scad), it(q.dal), it(q.al), q.giorni, num(b) + '%', num(MAGG) + '%', num(b + MAGG) + '%', num(q.valore)]);
+      });
+      rows.push([x.voce + ' - totale interessi', '', '', '', '', '', x.giorni, '', '', '', num(x.interessi)]);
+      if (x.forfait) rows.push([x.voce + ' - importo forfettario art. 6 (40 € x ' + x.nf + ')', '', '', '', '', '', '', '', '', '', num(x.forfait)]);
+      rows.push([]);
     });
+    var t = totali();
+    rows.push(['Totale capitale', '', num(t.capitale)], ['Totale interessi moratori', '', '', '', '', '', '', '', '', '', num(t.interessi)],
+      ['Totale importi forfettari', '', '', '', '', '', '', '', '', '', num(t.forfait)], ['TOTALE DOVUTO OLTRE AL CAPITALE', '', '', '', '', '', '', '', '', '', num(t.interessi + t.forfait)], [],
+      ['Criteri: interesse semplice, senza capitalizzazione; capitale x tasso x giorni / 36.500; decorrenza dal giorno successivo alla scadenza; tasso di riferimento BCE del semestre maggiorato di 8 punti (art. 5 d.lgs. 231/2002).']);
     var csv = rows.map(function (r) { return r.map(function (v) { v = String(v); return /[;"\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(';'); }).join('\r\n');
     var url = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
-    var a = document.createElement('a'); a.href = url; a.download = 'interessi-di-mora.csv';
+    var a = document.createElement('a'); a.href = url; a.download = 'prospetto-interessi-di-mora.csv';
     document.body.append(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  });
+
+  // Prospetto da allegare (pagina da stampare o salvare in PDF)
+  var stp = $('stampa');
+  if (stp) stp.addEventListener('click', function () {
+    if (!righe.length) return;
+    var w = window.open('', '_blank');
+    if (!w) { alert('Il browser ha bloccato la finestra del prospetto: consenti i popup per questo sito e riprova.'); return; }
+    var t = totali(), h = [];
+    h.push('<!DOCTYPE html><html lang="it"><head><meta charset="utf-8"><title>Prospetto di calcolo degli interessi moratori</title><style>',
+      '@page{size:A4;margin:18mm 16mm}body{font:10.5pt/1.45 Georgia,"Times New Roman",serif;color:#111;margin:0 auto;max-width:180mm;padding:12mm 0}',
+      'h1{font-size:14pt;text-align:center;margin:0 0 2mm;text-transform:uppercase;letter-spacing:.04em}.sub{text-align:center;margin:0 0 8mm;font-size:10pt}',
+      'h2{font-size:11pt;margin:7mm 0 2mm;border-bottom:1px solid #111;padding-bottom:1mm}table{width:100%;border-collapse:collapse;font-size:9.5pt;margin:2mm 0}',
+      'th,td{border:1px solid #999;padding:1.2mm 1.6mm;text-align:right;white-space:nowrap}td.l,th.l{white-space:normal}th{background:#eee;font-weight:bold}td.l,th.l{text-align:left}tr.tot td{font-weight:bold;background:#f6f6f6}',
+      '.crit{font-size:9.5pt}.crit li{margin:0 0 1mm}.riep td{font-size:10.5pt}.fin td{font-size:11.5pt;font-weight:bold}.firma{margin-top:12mm;font-size:9pt;color:#444}',
+      '.no{margin:0 0 8mm;text-align:center}.no button{font:inherit;padding:2mm 6mm;cursor:pointer}@media print{.no{display:none}}tr{page-break-inside:avoid}</style></head><body>',
+      '<p class="no"><button onclick="window.print()">Stampa o salva in PDF</button></p>',
+      '<h1>Prospetto di calcolo degli interessi moratori</h1><p class="sub">ai sensi del d.lgs. 9 ottobre 2002, n. 231 - calcolo al ' + esc(it(data(form.aldata.value) || oggi())) + '</p>',
+      '<h2>Criteri di calcolo</h2><ul class="crit">',
+      '<li>Tasso: tasso di riferimento della Banca centrale europea in vigore il primo giorno di ciascun semestre, maggiorato di ' + num(MAGG) + ' punti percentuali (art. 5, d.lgs. 231/2002).</li>',
+      '<li>Decorrenza: dal giorno successivo alla scadenza del termine di pagamento, fino al pagamento o alla data del calcolo.</li>',
+      '<li>Formula: capitale x tasso annuo x giorni / 36.500, per ciascun periodo a tasso costante. Interesse semplice, senza capitalizzazione.</li>',
+      t.forfait ? '<li>Importo forfettario di 40 euro per ciascuna fattura pagata in ritardo, a titolo di risarcimento dei costi di recupero (art. 6, d.lgs. 231/2002).</li>' : '',
+      '</ul>');
+    righe.forEach(function (x, n) {
+      h.push('<h2>' + (n + 1) + '. ' + esc(x.voce) + (x.nf > 1 ? ' (' + x.nf + ' fatture)' : '') + '</h2>',
+        '<p>Capitale ' + esc(euro(x.importo)) + ' - scadenza ' + esc(it(x.scad)) + ' - ' + (x.pagata ? 'pagata il ' : 'calcolo al ') + esc(it(x.fine)) + '</p>',
+        '<table><thead><tr><th class="l">Periodo dal</th><th class="l">al</th><th>Giorni</th><th>Tasso BCE</th><th>Maggioraz.</th><th>Tasso applicato</th><th>Calcolo</th><th>Interessi</th></tr></thead><tbody>');
+      x.parti.forEach(function (q) {
+        var b = SEMESTRI[q.i][1];
+        h.push('<tr><td class="l">' + it(q.dal) + '</td><td class="l">' + it(q.al) + '</td><td>' + q.giorni + '</td><td>' + esc(pct(b)) + '</td><td>' + esc(pct(MAGG)) + '</td><td>' + esc(pct(b + MAGG)) +
+          (q.oltre ? '*' : '') + '</td><td>' + esc(fmt(x.importo)) + ' x ' + esc(fmt(b + MAGG)) + ' x ' + q.giorni + ' / 36.500</td><td>' + esc(euro(q.valore)) + '</td></tr>');
+      });
+      h.push('<tr class="tot"><td class="l" colspan="2">Totale interessi</td><td>' + x.giorni + '</td><td colspan="4"></td><td>' + esc(euro(x.interessi)) + '</td></tr>');
+      if (x.forfait) h.push('<tr class="tot"><td class="l" colspan="7">Importo forfettario art. 6 (40 € x ' + x.nf + ')</td><td>' + esc(euro(x.forfait)) + '</td></tr>');
+      h.push('</tbody></table>');
+    });
+    h.push('<h2>Riepilogo</h2><table class="riep"><tbody>',
+      '<tr><td class="l">Capitale complessivo (' + t.fatture + (t.fatture === 1 ? ' fattura' : ' fatture') + ')</td><td>' + esc(euro(t.capitale)) + '</td></tr>',
+      '<tr><td class="l">Interessi moratori</td><td>' + esc(euro(t.interessi)) + '</td></tr>',
+      t.forfait ? '<tr><td class="l">Importi forfettari art. 6</td><td>' + esc(euro(t.forfait)) + '</td></tr>' : '',
+      '<tr class="fin"><td class="l">Totale dovuto oltre al capitale</td><td>' + esc(euro(t.interessi + t.forfait)) + '</td></tr></tbody></table>',
+      righe.some(function (x) { return x.oltre; }) ? '<p class="crit">* Semestre per cui il tasso non è ancora pubblicato: applicato l\'ultimo tasso noto.</p>' : '',
+      '<p class="firma">Prospetto generato con il calcolatore di previtelegal.it il ' + esc(it(oggi())) + '. Tassi BCE: comunicati del Ministero dell\'economia e delle finanze pubblicati in Gazzetta Ufficiale.</p>',
+      '</body></html>');
+    w.document.open(); w.document.write(h.join('')); w.document.close();
   });
 
   // Tabella dei tassi
