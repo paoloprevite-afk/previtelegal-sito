@@ -547,30 +547,171 @@
     return t;
   }
 
-  // Prospetto dettagliato in Excel (CSV): una riga per ogni periodo di tasso
+  // Prospetto Excel (.xlsx) con la grafica del PDF e formule verificabili
+  function rifCodice(al) {
+    var hsh = 0, key = JSON.stringify(righe.map(function (x) { return [x.importo, x.scad, x.fine, x.nf]; })) + al;
+    for (var k = 0; k < key.length; k++) hsh = (hsh * 31 + key.charCodeAt(k)) >>> 0;
+    return 'PV-' + iso(oggi()).replace(/-/g, '') + '-' + ('0000' + hsh.toString(16).toUpperCase()).slice(-5);
+  }
+  var excelLib = null;
+  function caricaExcel() {
+    if (window.ExcelJS) return Promise.resolve(window.ExcelJS);
+    if (excelLib) return excelLib;
+    excelLib = new Promise(function (ok, ko) {
+      var s = document.createElement('script'); s.src = 'assets/vendor/exceljs-4.4.0.min.js';
+      s.onload = function () { ok(window.ExcelJS); }; s.onerror = function () { excelLib = null; ko(); };
+      document.head.append(s);
+    });
+    return excelLib;
+  }
   $('scarica').addEventListener('click', function () {
     if (!righe.length) return;
-    var rows = [['Prospetto di calcolo degli interessi moratori (d.lgs. 231/2002)'], ['Calcolo eseguito il', it(oggi())], [],
-      ['Voce', 'Fatture', 'Capitale', 'Scadenza', 'Periodo dal', 'Periodo al', 'Giorni', 'Tasso BCE', 'Maggiorazione', 'Tasso applicato', 'Interessi del periodo']];
-    righe.forEach(function (x) {
+    var btn = this, lbl = btn.textContent;
+    btn.disabled = true; btn.textContent = 'Preparo il file…';
+    caricaExcel().then(function (X) { return creaExcel(X); }).then(function (buf) {
+      var url = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      var a = document.createElement('a'); a.href = url; a.download = 'Prospetto interessi di mora ' + rifCodice(data(form.aldata.value) || oggi()) + '.xlsx';
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+    }).catch(function () { alert('Non sono riuscito a preparare il file Excel. Riprova tra poco.'); })
+      .then(function () { btn.disabled = false; btn.textContent = lbl; });
+  });
+
+  function creaExcel(X) {
+    var al = data(form.aldata.value) || oggi(), rif = rifCodice(al), t = totali();
+    var INK = 'FF1F2126', RED = 'FFE5352B', GR = 'FF9A9DA5', GR2 = 'FF5A5D66', LN = 'FFE3E3E6', BG = 'FFF4F2EE';
+    var EUR = '#,##0.00 "€"', PCT = '0.00"%"', DT = 'dd/mm/yyyy';
+    var wb = new X.Workbook(); wb.creator = 'previtelegal.it'; wb.created = new Date();
+    var ws = wb.addWorksheet('Prospetto', {
+      views: [{ showGridLines: false }],
+      pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, horizontalCentered: true, margins: { left: .6, right: .6, top: .7, bottom: .7, header: .3, footer: .3 } },
+      headerFooter: { oddFooter: '&L&"Arial"&7&K9A9DA5' + rif + '  -  previtelegal.it&R&"Arial"&7&K9A9DA5Pagina &P di &N' }
+    });
+    ws.columns = [3, 14, 13, 13, 9, 11, 14, 15, 16, 16].map(function (w) { return { width: w }; });
+    var f = function (o) { var b = { name: 'Arial', size: 9, color: { argb: INK } }; for (var k in o) b[k] = o[k]; return b; };
+    var lab = function (c, v, col) { c.value = v.toUpperCase(); c.font = f({ size: 7, bold: true, color: { argb: col || GR } }); };
+    var fill = function (c, argb) { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: argb } }; };
+    var bot = function (row, c1, c2, argb, st) { for (var c = c1; c <= c2; c++) ws.getCell(row, c).border = { bottom: { style: st || 'thin', color: { argb: argb } } }; };
+    var top = function (row, c1, c2, argb, st) { for (var c = c1; c <= c2; c++) { var b = ws.getCell(row, c).border || {}; b.top = { style: st || 'medium', color: { argb: argb } }; ws.getCell(row, c).border = b; } };
+    var r = 1;
+    // Fascia e intestazione
+    ws.getRow(1).height = 5; for (var c = 2; c <= 10; c++) fill(ws.getCell(1, c), INK);
+    ws.getRow(2).height = 8;
+    ws.getRow(3).height = 30;
+    ws.getCell('B3').value = { richText: [{ text: 'previte', font: f({ size: 20 }) }, { text: '.', font: f({ size: 20, bold: true, color: { argb: RED } }) }] };
+    ws.getCell('B3').alignment = { vertical: 'middle' };
+    [['G', 'Prospetto', rif], ['I', 'Calcolo al', it(al)], ['J', 'Generato il', it(oggi())]].forEach(function (m) {
+      lab(ws.getCell(m[0] + '2'), m[1]); ws.getCell(m[0] + '2').alignment = { horizontal: 'right', vertical: 'bottom' };
+      var cc = ws.getCell(m[0] + '3'); cc.value = m[2]; cc.font = f({ bold: true }); cc.alignment = { horizontal: 'right', vertical: 'top' };
+    });
+    ws.getRow(2).height = 14;
+    // 01 Sintesi
+    r = 6;
+    ws.getCell(r, 2).value = { richText: [{ text: '01   ', font: f({ size: 7, bold: true, color: { argb: RED } }) }, { text: 'PROSPETTO DI CALCOLO', font: f({ size: 7, bold: true, color: { argb: GR } }) }] };
+    r = 7; ws.getRow(r).height = 34; ws.mergeCells(r, 2, r, 10);
+    ws.getCell(r, 2).value = 'Interessi moratori sulle transazioni commerciali'; ws.getCell(r, 2).font = f({ size: 22 }); ws.getCell(r, 2).alignment = { vertical: 'middle' };
+    r = 8; ws.mergeCells(r, 2, r, 10);
+    ws.getCell(r, 2).value = 'D.lgs. 9 ottobre 2002, n. 231 - interessi al ' + it(al) + ' - tasso BCE + ' + fmt(MAGG, 0) + ' punti'; ws.getCell(r, 2).font = f({ size: 9.5, color: { argb: GR2 } });
+    var sintesi = 10;
+    // posizioni: riempite dopo il dettaglio
+    // 02 Dettaglio
+    r = 19;
+    ws.getCell(r, 2).value = { richText: [{ text: '02   ', font: f({ size: 7, bold: true, color: { argb: RED } }) }, { text: 'DETTAGLIO', font: f({ size: 7, bold: true, color: { argb: GR } }) }] };
+    lab(ws.getCell(r, 10), 'Importi in euro'); ws.getCell(r, 10).alignment = { horizontal: 'right' };
+    r = 20; ws.getRow(r).height = 24; ws.getCell(r, 2).value = 'Calcolo periodo per periodo'; ws.getCell(r, 2).font = f({ size: 15 }); ws.getCell(r, 2).alignment = { vertical: 'middle' };
+    bot(r, 2, 10, INK, 'medium');
+    r = 22;
+    var totInt = [], totForf = [], totCap = [];
+    righe.forEach(function (x, n) {
+      ws.getRow(r).height = 22;
+      var ix = ws.getCell(r, 2); ix.value = (n < 9 ? '0' : '') + (n + 1); ix.font = f({ size: 16, color: { argb: RED } }); ix.alignment = { vertical: 'middle' };
+      ws.mergeCells(r, 3, r, 5); var nm = ws.getCell(r, 3); nm.value = x.voce + (x.nf > 1 ? ' - ' + x.nf + ' fatture' : ''); nm.font = f({ size: 11, bold: true }); nm.alignment = { vertical: 'middle' };
+      [['Capitale', euro(x.importo), 7], ['Scadenza', it(x.scad), 8], [x.pagata ? 'Pagata il' : 'Calcolo al', it(x.fine), 9], ['Ritardo', fmt(x.giorni, 0) + ' giorni', 10]].forEach(function (k) {
+        var c1 = ws.getCell(r - 1, k[2]); lab(c1, k[0]); c1.alignment = { horizontal: 'right', vertical: 'bottom' };
+        var c2 = ws.getCell(r, k[2]); c2.value = k[1]; c2.font = f({ bold: true }); c2.alignment = { horizontal: 'right', vertical: 'middle' };
+      });
+      r += 2;
+      var hd = ['Semestre', 'Dal', 'Al', 'Giorni', 'Tasso BCE', 'Maggiorazione', 'Tasso applicato', 'Capitale', 'Interessi'];
+      ws.getRow(r).height = 18;
+      hd.forEach(function (v, i) { var c = ws.getCell(r, i + 2); c.value = v.toUpperCase(); c.font = f({ size: 7, bold: true, color: { argb: 'FFFFFFFF' } }); fill(c, INK); c.alignment = { horizontal: i < 3 ? 'left' : 'right', vertical: 'middle', indent: i === 0 ? 1 : 0 }; });
+      r++;
+      var r0 = r;
       x.parti.forEach(function (q) {
         var b = SEMESTRI[q.i][1];
-        rows.push([x.voce, x.nf, num(x.importo), it(x.scad), it(q.dal), it(q.al), q.giorni, num(b) + '%', num(MAGG) + '%', num(b + MAGG) + '%', num(q.valore)]);
+        ws.getRow(r).height = 17;
+        var v = [semNome(q.i) + (q.oltre ? ' *' : ''), new Date(q.dal), new Date(q.al), { formula: 'D' + r + '-C' + r + '+1', result: q.giorni }, b, MAGG,
+          { formula: 'F' + r + '+G' + r, result: b + MAGG }, x.importo, { formula: 'I' + r + '*H' + r + '*E' + r + '/36500', result: q.valore }];
+        v.forEach(function (val, i) {
+          var c = ws.getCell(r, i + 2); c.value = val; c.font = f({ bold: i === 8 }); c.alignment = { horizontal: i < 3 ? 'left' : 'right', vertical: 'middle', indent: i === 0 ? 1 : 0 };
+          c.numFmt = i === 1 || i === 2 ? DT : i === 3 ? '0' : i >= 4 && i <= 6 ? PCT : i >= 7 ? EUR : '@';
+          c.border = { bottom: { style: 'thin', color: { argb: LN } } };
+        });
+        r++;
       });
-      rows.push([x.voce + ' - totale interessi', '', '', '', '', '', x.giorni, '', '', '', num(x.interessi)]);
-      if (x.forfait) rows.push([x.voce + ' - importo forfettario art. 6 (40 € x ' + x.nf + ')', '', '', '', '', '', '', '', '', '', num(x.forfait)]);
-      rows.push([]);
+      ws.getRow(r).height = 19;
+      top(r, 2, 10, INK);
+      ws.getCell(r, 2).value = 'Totale interessi'; ws.getCell(r, 2).font = f({ bold: true }); ws.getCell(r, 2).alignment = { indent: 1, vertical: 'middle' };
+      ws.getCell(r, 5).value = { formula: 'SUM(E' + r0 + ':E' + (r - 1) + ')', result: x.giorni }; ws.getCell(r, 5).font = f({ bold: true }); ws.getCell(r, 5).alignment = { horizontal: 'right', vertical: 'middle' };
+      var ti = ws.getCell(r, 10); ti.value = { formula: 'SUM(J' + r0 + ':J' + (r - 1) + ')', result: x.interessi }; ti.font = f({ bold: true }); ti.numFmt = EUR; ti.alignment = { horizontal: 'right', vertical: 'middle' };
+      totInt.push('J' + r); totCap.push('I' + r0);
+      r++;
+      if (x.forfait) {
+        ws.getCell(r, 2).value = 'Importo forfettario art. 6 (40 € x ' + x.nf + ')'; ws.getCell(r, 2).font = f({ color: { argb: GR2 } }); ws.getCell(r, 2).alignment = { indent: 1 };
+        var fo = ws.getCell(r, 10); fo.value = { formula: '40*' + x.nf, result: x.forfait }; fo.numFmt = EUR; fo.font = f({ color: { argb: GR2 } }); fo.alignment = { horizontal: 'right' };
+        totForf.push('J' + r); r++;
+      }
+      r += 2;
     });
-    var t = totali();
-    rows.push(['Totale capitale', '', num(t.capitale)], ['Totale interessi moratori', '', '', '', '', '', '', '', '', '', num(t.interessi)],
-      ['Totale importi forfettari', '', '', '', '', '', '', '', '', '', num(t.forfait)], ['TOTALE DOVUTO OLTRE AL CAPITALE', '', '', '', '', '', '', '', '', '', num(t.interessi + t.forfait)], [],
-      ['Criteri: interesse semplice, senza capitalizzazione; capitale x tasso x giorni / 36.500; decorrenza dal giorno successivo alla scadenza; tasso di riferimento BCE del semestre maggiorato di 8 punti (art. 5 d.lgs. 231/2002).']);
-    var csv = rows.map(function (r) { return r.map(function (v) { v = String(v); return /[;"\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(';'); }).join('\r\n');
-    var url = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
-    var a = document.createElement('a'); a.href = url; a.download = 'prospetto-interessi-di-mora.csv';
-    document.body.append(a); a.click(); a.remove();
-    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-  });
+    // Sintesi (in alto, con formule sul dettaglio)
+    var sum = function (arr) { return arr.length ? 'SUM(' + arr.join(',') + ')' : '0'; };
+    var vInt = t.interessi;
+    lab(ws.getCell(sintesi + 1, 2), 'Totale dovuto oltre al capitale');
+    ws.mergeCells(sintesi + 2, 2, sintesi + 4, 5);
+    var big = ws.getCell(sintesi + 2, 2); big.value = { formula: sum(totInt) + '+' + sum(totForf), result: vInt + t.forfait }; big.numFmt = EUR; big.font = f({ size: 30, bold: true }); big.alignment = { vertical: 'middle', horizontal: 'left' };
+    var kv = [['Capitale', { formula: sum(totCap), result: t.capitale }, EUR], ['Interessi moratori', { formula: sum(totInt), result: vInt }, EUR], ['Importi forfettari art. 6', { formula: sum(totForf), result: t.forfait }, EUR],
+      [t.fatture === 1 ? 'Fattura' : 'Fatture', t.fatture, '0'], ['Totale oltre al capitale', { formula: 'B' + (sintesi + 2), result: vInt + t.forfait }, EUR]];
+    top(sintesi, 8, 10, INK);
+    kv.forEach(function (k, i) {
+      var rr = sintesi + i; ws.getRow(rr).height = 19;
+      ws.mergeCells(rr, 8, rr, 9); var a = ws.getCell(rr, 8); a.value = k[0]; a.font = f({ color: { argb: GR2 }, bold: i === 4 }); a.alignment = { vertical: 'middle' };
+      var b = ws.getCell(rr, 10); b.value = k[1]; b.numFmt = k[2]; b.font = f({ bold: true, size: 10 }); b.alignment = { horizontal: 'right', vertical: 'middle' };
+      for (var c = 8; c <= 10; c++) { var bb = ws.getCell(rr, c).border || {}; bb.bottom = { style: 'thin', color: { argb: LN } }; ws.getCell(rr, c).border = bb; }
+    });
+    // 03 Criteri
+    ws.getCell(r, 2).value = { richText: [{ text: '03   ', font: f({ size: 7, bold: true, color: { argb: RED } }) }, { text: 'CRITERI', font: f({ size: 7, bold: true, color: { argb: GR } }) }] };
+    r++; ws.getRow(r).height = 24; ws.getCell(r, 2).value = 'Criteri di calcolo e tassi applicati'; ws.getCell(r, 2).font = f({ size: 15 }); ws.getCell(r, 2).alignment = { vertical: 'middle' };
+    bot(r, 2, 10, INK, 'medium'); r += 2;
+    var crit = [['Tasso', 'Tasso di riferimento BCE in vigore il primo giorno di ciascun semestre, maggiorato di ' + fmt(MAGG, 0) + ' punti percentuali (art. 5, d.lgs. 231/2002).'],
+      ['Decorrenza', 'Dal giorno successivo alla scadenza del termine di pagamento, fino al pagamento o alla data del calcolo.'],
+      ['Formula', 'Per ogni periodo a tasso costante: capitale x tasso annuo x giorni / 36.500 (colonna Interessi). Interesse semplice, senza capitalizzazione.'],
+      ['Importo forfettario', t.forfait ? '40 euro per ciascuna fattura pagata in ritardo, per i costi di recupero (art. 6, d.lgs. 231/2002).' : 'Importo forfettario di 40 euro per fattura (art. 6) non incluso nel calcolo.']];
+    crit.forEach(function (c, i) {
+      ws.getRow(r).height = 28;
+      var n = ws.getCell(r, 2); n.value = '0' + (i + 1); n.font = f({ size: 14, color: { argb: RED } }); n.alignment = { vertical: 'top' };
+      ws.mergeCells(r, 3, r, 10); var d = ws.getCell(r, 3);
+      d.value = { richText: [{ text: c[0] + '\n', font: f({ bold: true }) }, { text: c[1], font: f({ color: { argb: 'FF3A3C42' } }) }] }; d.alignment = { wrapText: true, vertical: 'top' };
+      r++;
+    });
+    r++;
+    lab(ws.getCell(r, 2), 'Tassi dei semestri considerati'); r++;
+    ['Semestre', 'Tasso BCE', 'Tasso applicato'].forEach(function (v, i) { var c = ws.getCell(r, i + 2); c.value = v.toUpperCase(); c.font = f({ size: 7, bold: true, color: { argb: 'FFFFFFFF' } }); fill(c, INK); c.alignment = { horizontal: i ? 'right' : 'left', indent: i ? 0 : 1, vertical: 'middle' }; });
+    ws.getRow(r).height = 17; r++;
+    var usati = {}; righe.forEach(function (x) { x.parti.forEach(function (q) { usati[q.i] = 1; }); });
+    Object.keys(usati).map(Number).sort(function (a, b) { return a - b; }).forEach(function (i) {
+      [semNome(i), SEMESTRI[i][1], SEMESTRI[i][1] + MAGG].forEach(function (v, j) { var c = ws.getCell(r, j + 2); c.value = v; c.numFmt = j ? PCT : '@'; c.font = f({ bold: j === 2 }); c.alignment = { horizontal: j ? 'right' : 'left', indent: j ? 0 : 1 }; c.border = { bottom: { style: 'thin', color: { argb: LN } } }; });
+      r++;
+    });
+    ws.mergeCells(r, 2, r, 10); ws.getCell(r, 2).value = 'Fonte: tasso di riferimento BCE pubblicato ogni semestre dal Ministero dell\'economia e delle finanze in Gazzetta Ufficiale.' + (righe.some(function (x) { return x.oltre; }) ? ' * Semestre con tasso non ancora pubblicato: applicato l\'ultimo tasso noto.' : '');
+    ws.getCell(r, 2).font = f({ size: 7.5, color: { argb: GR } }); r += 2;
+    // Avvertenza
+    ws.mergeCells(r, 2, r, 10); ws.getRow(r).height = 52;
+    var av = ws.getCell(r, 2);
+    av.value = { richText: [{ text: 'AVVERTENZA   ', font: f({ size: 7, bold: true, color: { argb: RED } }) }, { text: 'Prospetto generato in automatico dal calcolatore di previtelegal.it sulla base dei soli dati inseriti da chi lo ha usato. Ha valore indicativo: non è una perizia né un conteggio asseverato e non costituisce di per sé prova del credito o della sua misura. Non tiene conto di tassi pattuiti, termini diversi, contestazioni, sospensioni, pagamenti parziali o note di credito, che vanno verificati sui documenti. Lo studio non risponde dell\'esattezza dei dati inseriti né dell\'uso che si fa del prospetto.', font: f({ size: 8, color: { argb: GR2 } }) }] };
+    av.alignment = { wrapText: true, vertical: 'middle', indent: 1 }; fill(av, BG);
+    av.border = { left: { style: 'thick', color: { argb: RED } } };
+    ws.pageSetup.printArea = 'A1:J' + r;
+    return wb.xlsx.writeBuffer();
+  }
 
   // Prospetto da allegare (A4 orizzontale, 3 sezioni: sintesi, dettaglio, criteri)
   var stp = $('stampa');
@@ -599,7 +740,7 @@
       "*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}",
       "html{background:#E7E5E0}body{margin:0;font:400 9pt/1.55 SG,Arial,sans-serif;color:#1F2126}",
       ".pg{width:257mm;height:174mm;position:relative;break-after:page;overflow:hidden}.pg.flow{height:auto;overflow:visible}.pg:last-child{break-after:auto}",
-      "@media screen{.pg{width:297mm;height:210mm;padding:18mm 20mm 17mm;margin:10mm auto;background:#fff;box-shadow:0 8px 40px rgba(0,0,0,.10)}.pg.flow{min-height:210mm}}",
+      "@media screen{.pg{width:297mm;height:210mm;padding:18mm 20mm 17mm;margin:10mm auto;background:#fff;box-shadow:0 8px 40px rgba(0,0,0,.10)}.pg.flow{min-height:210mm}.s1{left:20mm!important;right:20mm!important;top:52mm!important;bottom:29mm!important}.nx{left:20mm!important;bottom:17mm!important}.disc{left:20mm!important;right:20mm!important;bottom:17mm!important}}",
       ".lab{font:700 6.5pt SG,Arial,sans-serif;letter-spacing:.18em;text-transform:uppercase;color:#9A9DA5}",
       ".sec{display:flex;align-items:baseline;gap:3mm}.sec b{font:700 6.5pt SG,Arial,sans-serif;letter-spacing:.18em;color:#E5352B}",
       ".lg{font-family:Outfit,Arial,sans-serif;font-size:17pt;letter-spacing:-.3px;line-height:1;display:inline-flex;align-items:baseline;gap:1px}.lg i{display:inline-block;width:3.2px;height:3.2px;background:#E5352B}",
